@@ -20,15 +20,32 @@ class GeneralCog(commands.Cog):
         self.bot = bot
 
     async def _generate(self, interaction: discord.Interaction, prompt: str) -> None:
-        await interaction.response.defer(thinking=True)
         service = getattr(self.bot, "chat_service", None)
         if service is None:
-            await interaction.followup.send(
+            await interaction.response.send_message(
                 "A integração de IA ainda não está configurada.",
                 ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             return
+
+        if interaction.guild_id is not None:
+            enabled = await self.bot.database.is_guild_enabled(interaction.guild_id)
+            if not enabled:
+                await interaction.response.send_message(
+                    "As respostas de IA estão desativadas neste servidor.",
+                    ephemeral=True,
+                )
+                return
+            allowed_channel = await self.bot.database.get_guild_channel(interaction.guild_id)
+            if allowed_channel is not None and allowed_channel != interaction.channel_id:
+                await interaction.response.send_message(
+                    "O GafiBot está configurado para responder noutro canal.",
+                    ephemeral=True,
+                )
+                return
+
+        await interaction.response.defer(thinking=True)
         try:
             answer = await service.respond(
                 interaction.guild_id or 0,

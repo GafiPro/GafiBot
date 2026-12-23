@@ -33,7 +33,7 @@ class ModerationResult:
 
 
 _BLOCKED_PATTERNS = (
-    re.compile(r"\b(?:porn(?:ography)?|hentai|nsfw|nudes?|erotic)\b", re.IGNORECASE),
+    re.compile(r"\b(?:porn(?:ography|ographic)?|hentai|nsfw|nudes?|erotic)\b", re.IGNORECASE),
     re.compile(r"\bsexual\s+roleplay\b", re.IGNORECASE),
     re.compile(r"\b(?:send|show|generate|make)\s+(?:me\s+)?nudes?\b", re.IGNORECASE),
 )
