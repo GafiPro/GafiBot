@@ -1,0 +1,126 @@
+"""Validated application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+class ConfigurationError(RuntimeError):
+    """Raised when required configuration is missing or invalid."""
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigurationError(f"{name} must be a boolean value.")
+
+
+def _int(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigurationError(f"{name} must be an integer.") from exc
+    if not minimum <= value <= maximum:
+        raise ConfigurationError(f"{name} must be between {minimum} and {maximum}.")
+    return value
+
+
+def _ids(name: str) -> frozenset[int]:
+    raw = os.getenv(name, "")
+    values: set[int] = set()
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            values.add(int(item))
+        except ValueError as exc:
+            raise ConfigurationError(f"{name} must contain comma-separated numeric IDs.") from exc
+    return frozenset(values)
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    discord_token: str
+    gemini_api_key: str
+    gemini_model: str
+    gemini_fallback_models: tuple[str, ...]
+    ai_enabled: bool
+    allow_api_calls: bool
+    database_path: Path
+    max_input_chars: int
+    max_output_tokens: int
+    max_context_messages: int
+    context_ttl_hours: int
+    user_cooldown_seconds: int
+    max_user_requests_per_day: int
+    max_guild_requests_per_day: int
+    max_monthly_requests: int
+    max_concurrent_requests: int
+    owner_ids: frozenset[int]
+    log_level: str
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        load_dotenv(override=False)
+
+        discord_token = os.getenv("DISCORD_TOKEN", "").strip()
+        if not discord_token:
+            raise ConfigurationError("DISCORD_TOKEN is required.")
+
+        ai_enabled = _bool("AI_ENABLED", True)
+        allow_api_calls = _bool("ALLOW_API_CALLS", False)
+        gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+        if ai_enabled and allow_api_calls and not gemini_api_key:
+            raise ConfigurationError(
+                "GEMINI_API_KEY is required when AI_ENABLED and ALLOW_API_CALLS are true."
+            )
+
+        fallback_models = tuple(
+            model.strip()
+            for model in os.getenv("GEMINI_FALLBACK_MODELS", "").split(",")
+            if model.strip()
+        )
+        model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip()
+        if not model:
+            raise ConfigurationError("GEMINI_MODEL cannot be empty.")
+
+        database_path = Path(os.getenv("DATABASE_PATH", "data/gafibot.sqlite3")).expanduser()
+        log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+        if log_level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+            raise ConfigurationError("LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR.")
+
+        return cls(
+            discord_token=discord_token,
+            gemini_api_key=gemini_api_key,
+            gemini_model=model,
+            gemini_fallback_models=fallback_models,
+            ai_enabled=ai_enabled,
+            allow_api_calls=allow_api_calls,
+            database_path=database_path,
+            max_input_chars=_int("MAX_INPUT_CHARS", 5000, 100, 20000),
+            max_output_tokens=_int("MAX_OUTPUT_TOKENS", 700, 64, 4096),
+            max_context_messages=_int("MAX_CONTEXT_MESSAGES", 10, 0, 30),
+            context_ttl_hours=_int("CONTEXT_TTL_HOURS", 24, 1, 720),
+            user_cooldown_seconds=_int("USER_COOLDOWN_SECONDS", 5, 0, 3600),
+            max_user_requests_per_day=_int("MAX_USER_REQUESTS_PER_DAY", 25, 1, 10000),
+            max_guild_requests_per_day=_int("MAX_GUILD_REQUESTS_PER_DAY", 200, 1, 100000),
+            max_monthly_requests=_int("MAX_MONTHLY_REQUESTS", 1000, 1, 1000000),
+            max_concurrent_requests=_int("MAX_CONCURRENT_REQUESTS", 3, 1, 20),
+            owner_ids=_ids("OWNER_IDS"),
+            log_level=log_level,
+        )

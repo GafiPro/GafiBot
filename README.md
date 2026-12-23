@@ -1,7 +1,246 @@
 # GafiBot
 
-A privacy-conscious Discord AI assistant built with Python, discord.py and Google's official Gen AI SDK.
+GafiBot is a conversational AI assistant for Discord. Mention the bot or reply to one of its messages to chat. It also provides slash commands, per-user conversation context, server controls, quotas and safety filters.
 
-> Initial repository scaffold. The implementation is being developed on the `develop` branch.
+## Current implementation
 
-See the project README on the development branch for setup and deployment instructions.
+- Responds to direct mentions and replies to its own messages.
+- Uses Google's official Google Gen AI Python SDK and the Gemini Interactions API.
+- Keeps conversation context locally in SQLite, separated by server, channel and user.
+- Sends Gemini interactions with server-side interaction storage disabled.
+- Supports PT-PT by default for Portuguese messages and can be configured for English.
+- Includes slash commands for asking, explaining, translating, summarising, brainstorming, quizzes, coding help, rewriting and simple random utilities.
+- Supports personal language and personality preferences.
+- Provides server controls for enabling/disabling AI and restricting it to one channel.
+- Includes per-user, per-server and rolling 30-day request limits.
+- Has input checks, strict provider safety thresholds, output checks and mention neutralisation.
+- Expires conversation context and periodically deletes expired records.
+- Includes Docker deployment and GitHub Actions quality checks.
+
+This is an initial production-minded foundation, not a claim that every feature from the long-term product brief has already been implemented. See **Known limitations** below.
+
+## Requirements
+
+- Python 3.12+
+- A Discord application and bot token.
+- A Gemini Developer API key.
+- A hosting platform that supports persistent storage for the SQLite database.
+
+## 1. Create the Discord application
+
+1. Open the Discord Developer Portal and create an application.
+2. Add a Bot user and copy its token.
+3. Under Bot settings, enable the **Message Content Intent**. GafiBot needs this to read messages that mention it and replies to its own messages.
+4. Under OAuth2 URL Generator, select the **bot** and **applications.commands** scopes.
+5. Give it only the permissions it needs: View Channels, Send Messages, Read Message History and Use Application Commands.
+6. Invite it to your server.
+
+Do not share the bot token with anyone. If it is ever exposed, reset it in the Developer Portal.
+
+## 2. Configure Gemini
+
+Create a Gemini API key in Google AI Studio. The configured model is selectable through the environment variable **GEMINI_MODEL**. The initial default is **gemini-4-hydrogen**, shown in the current official Google Gen AI SDK examples; model access and quotas depend on your Google project and may change.
+
+The official Python package is **google-genai**. GafiBot uses the Interactions API and sets **store=False** so it does not rely on provider-side conversation state. The bot keeps only the configured local context.
+
+## 3. Local installation
+
+Clone the repository and create a virtual environment.
+
+~~~bash
+git clone https://github.com/GafiPro/GafiBot.git
+cd GafiBot
+python -m venv .venv
+~~~
+
+Activate the environment:
+
+Windows PowerShell:
+
+~~~powershell
+.venv\Scripts\Activate.ps1
+~~~
+
+macOS / Linux:
+
+~~~bash
+source .venv/bin/activate
+~~~
+
+Install the project:
+
+~~~bash
+python -m pip install -e ".[dev]"
+~~~
+
+Copy **.env.example** to **.env** and fill in the required values. Never commit the real .env file.
+
+~~~bash
+python -m gafibot.main
+~~~
+
+## 4. Environment configuration
+
+| Variable | Purpose | Default |
+|---|---|---|
+| DISCORD_TOKEN | Discord bot token | Required |
+| GEMINI_API_KEY | Gemini API key | Required for AI |
+| GEMINI_MODEL | Primary model ID | gemini-4-hydrogen |
+| GEMINI_FALLBACK_MODELS | Comma-separated fallback model IDs | Empty |
+| AI_ENABLED | Global AI feature switch | true |
+| ALLOW_API_CALLS | Explicit opt-in before provider requests | false |
+| DATABASE_PATH | SQLite database location | data/gafibot.sqlite3 |
+| MAX_INPUT_CHARS | Maximum accepted prompt length | 5000 |
+| MAX_OUTPUT_TOKENS | Maximum model output tokens | 700 |
+| MAX_CONTEXT_MESSAGES | Recent messages retained per conversation | 10 |
+| CONTEXT_TTL_HOURS | Conversation context retention | 24 |
+| USER_COOLDOWN_SECONDS | Cooldown per Discord user | 5 |
+| MAX_USER_REQUESTS_PER_DAY | Daily per-user request cap | 25 |
+| MAX_GUILD_REQUESTS_PER_DAY | Daily per-server request cap | 200 |
+| MAX_MONTHLY_REQUESTS | Global rolling 30-day request cap | 1000 |
+| MAX_CONCURRENT_REQUESTS | Maximum simultaneous AI requests | 3 |
+| OWNER_IDS | Optional comma-separated Discord user IDs for owner diagnostics | Empty |
+| LOG_LEVEL | Logging verbosity | INFO |
+
+### Cost and quota safety
+
+**ALLOW_API_CALLS** is false by default. This prevents provider requests until the operator explicitly opts in.
+
+The application cannot reliably infer whether a Google API key is on a free quota or a billable tier. Setting **ALLOW_API_CALLS=true** is an explicit decision to permit requests; it is not proof that requests will be free.
+
+The request caps reduce accidental overuse, but they are not a monetary USD spending cap and do not replace checking current provider pricing, quotas and billing settings. Do not enable billable usage without understanding those settings.
+
+Fallback model IDs must be selected and tested by the operator. GafiBot does not invent model IDs, create new provider accounts, purchase credits or bypass exhausted quotas.
+
+## 5. Hosting and secrets
+
+For production, do not upload .env to the host or repository. Add **DISCORD_TOKEN** and **GEMINI_API_KEY** using the host's private Secrets / Environment Variables feature.
+
+The application does not persist API keys in SQLite and does not offer a Discord command or public web form for entering them. This is intentional: avoiding persistent storage of credentials is safer than encrypting them in a database. If the hosting platform has no private secret facility, do not use it for production credentials.
+
+Use a persistent volume mounted at **/app/data**. If the host's filesystem is ephemeral, configure external backups before deploying.
+
+## 6. Docker deployment
+
+Build the image:
+
+~~~bash
+docker build -t gafibot .
+~~~
+
+Run it with a local .env file and persistent data folder:
+
+~~~bash
+docker run -d \
+  --name gafibot \
+  --restart unless-stopped \
+  --env-file .env \
+  -v "$(pwd)/data:/app/data" \
+  gafibot
+~~~
+
+On Windows, use an equivalent persistent volume path supported by Docker Desktop.
+
+## 7. Discord commands
+
+### General
+
+- **/help** — command guide.
+- **/ask** — ask without mentioning the bot.
+- **/reset** — clear the current user/channel conversation.
+- **/forget** — delete the user's stored context and preferences.
+- **/privacy** — explain data handling.
+- **/status** — show basic service configuration.
+- **/personality** — choose a response style.
+- **/language** — choose automatic, PT-PT or English.
+
+### AI utilities
+
+- **/explain**
+- **/translate**
+- **/summarize**
+- **/brainstorm**
+- **/quiz**
+- **/code**
+- **/rewrite**
+- **/joke**
+
+### Fun utilities
+
+- **/coinflip**
+- **/roll**
+- **/random**
+
+### Server administration
+
+These commands require Manage Server permission:
+
+- **/ai_toggle** — enable or disable AI replies in the server.
+- **/ai_channel** — restrict AI replies to one text channel, or clear the restriction.
+- **/ai_usage** — show request counts for the server.
+
+The **/owner_status** command is available only to IDs listed in **OWNER_IDS**.
+
+## 8. Safety and privacy
+
+GafiBot applies several layers:
+
+1. Local checks reject a small set of clearly explicit requests and common attempts to reveal secrets or override system rules.
+2. Gemini Interactions requests use strict safety thresholds for hate speech, harassment, sexually explicit content and dangerous content.
+3. Generated text receives an additional local output check.
+4. Discord mentions in generated answers are neutralised so the model cannot ping users, roles, @everyone or @here.
+5. Conversation context is stored per guild, channel and user, and only messages explicitly directed to the bot are retained.
+6. Context expires after the configured TTL and is deleted by the hourly cleanup task.
+7. Users can run **/reset** or **/forget** to remove their stored context.
+
+Automated moderation is not perfect and should not be treated as a substitute for human moderation or Discord's own safety tools. Do not use the bot to process highly sensitive personal information.
+
+The privacy command describes the current implementation; update it if the data model or retention settings change.
+
+## 9. Backups and moving hosts
+
+Keep the SQLite file in the persistent data directory. Before moving hosts:
+
+1. Stop the bot cleanly.
+2. Back up the database file and verify that the backup exists.
+3. Configure the new host's private Secrets with the same credential values.
+4. Mount persistent storage at the configured database path.
+5. Start the new deployment and verify Discord connection, slash commands and conversation behaviour.
+6. Only remove the old deployment after the new one has been verified.
+
+A host suspending or terminating an expired plan will take the bot offline. GafiBot cannot bypass that restriction; persistent storage and a portable Docker image make migration and recovery easier.
+
+## 10. Development and tests
+
+Install development dependencies:
+
+~~~bash
+python -m pip install -e ".[dev]"
+~~~
+
+Run checks:
+
+~~~bash
+ruff check .
+pytest -q
+pip-audit
+~~~
+
+GitHub Actions runs linting and tests on pushes and pull requests to main and develop.
+
+## Known limitations in this initial version
+
+- Gemini is the only implemented provider. The provider layer is isolated so other adapters can be added later.
+- Fallback models must be configured manually and must be available to the same API key.
+- Request counters are protective request limits, not provider billing telemetry or a dollar-denominated budget.
+- There is no web dashboard, image understanding, stored feedback system or automated moderation queue yet.
+- Local moderation checks are intentionally limited; the provider's safety filters are an additional layer, not a guarantee of perfect classification.
+- The initial deployment uses SQLite and is intended for a single bot process. For multiple replicas, migrate to a shared database and distributed rate limiting first.
+- Tests use local fakes and do not prove that a real Discord token, Gemini API key, selected model or particular host configuration works.
+
+## Official documentation
+
+- Discord Developer Portal: https://discord.com/developers/docs
+- discord.py documentation: https://discordpy.readthedocs.io/
+- Google Gen AI Python SDK: https://googleapis.github.io/python-genai/
+- Gemini API safety settings: https://ai.google.dev/gemini-api/docs/safety-settings

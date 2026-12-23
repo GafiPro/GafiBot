@@ -1,0 +1,160 @@
+"""Discord client and event routing."""
+
+from __future__ import annotations
+
+import logging
+import re
+
+import discord
+from discord.ext import commands, tasks
+
+from gafibot.ai.base import AIProvider
+from gafibot.ai.gemini import GeminiProvider
+from gafibot.config import Settings
+from gafibot.database import Database
+from gafibot.services.chat import ChatError, ChatService
+from gafibot.utils.formatting import split_discord_message
+
+logger = logging.getLogger(__name__)
+
+
+class GafiBot(commands.Bot):
+    def __init__(self, settings: Settings) -> None:
+        intents = discord.Intents.default()
+        intents.message_content = True
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=intents,
+            allowed_mentions=discord.AllowedMentions.none(),
+            help_command=None,
+        )
+        self.settings = settings
+        self.database = Database(
+            settings.database_path,
+            settings.context_ttl_hours,
+            settings.max_context_messages,
+        )
+        self.provider: AIProvider | None = None
+        self.chat_service: ChatService | None = None
+
+    async def setup_hook(self) -> None:
+        await self.database.connect()
+        await self.database.purge_expired()
+        if self.settings.gemini_api_key:
+            self.provider = GeminiProvider(self.settings)
+            self.chat_service = ChatService(self.settings, self.database, self.provider)
+
+        from gafibot.cogs.admin import AdminCog
+        from gafibot.cogs.general import GeneralCog
+
+        await self.add_cog(GeneralCog(self))
+        await self.add_cog(AdminCog(self))
+        self.retention_cleanup.start()
+
+        try:
+            synced = await self.tree.sync()
+            logger.info("Synced %s application commands.", len(synced))
+        except discord.HTTPException as exc:
+            logger.error("Application command sync failed (%s).", type(exc).__name__)
+
+    @tasks.loop(hours=1)
+    async def retention_cleanup(self) -> None:
+        await self.database.purge_expired()
+
+    @retention_cleanup.before_loop
+    async def before_retention_cleanup(self) -> None:
+        await self.wait_until_ready()
+
+    async def on_ready(self) -> None:
+        user_id = self.user.id if self.user else "unknown"
+        logger.info("Connected to Discord as %s (ID %s).", self.user, user_id)
+
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or message.webhook_id is not None or self.user is None:
+            return
+
+        if message.guild is None:
+            await self.process_commands(message)
+            return
+
+        mentioned = self.user in message.mentions
+        replied_to_bot = False
+        reference = message.reference
+
+        if reference and reference.message_id:
+            resolved = reference.resolved
+            if not isinstance(resolved, discord.Message):
+                try:
+                    resolved = await message.channel.fetch_message(reference.message_id)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    resolved = None
+            replied_to_bot = (
+                isinstance(resolved, discord.Message)
+                and resolved.author.id == self.user.id
+            )
+
+        if mentioned or replied_to_bot:
+            guild_enabled = await self.database.is_guild_enabled(message.guild.id)
+            allowed_channel = await self.database.get_guild_channel(message.guild.id)
+            channel_allowed = allowed_channel is None or allowed_channel == message.channel.id
+
+            if guild_enabled and channel_allowed:
+                if self.chat_service is None:
+                    response = (
+                        "Ainda não estou configurado para usar a IA. "
+                        "O administrador tem de adicionar a chave Gemini como Secret no alojamento "
+                        "e rever a configuração de utilização."
+                    )
+                    await message.reply(
+                        response,
+                        mention_author=False,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                else:
+                    prompt = re.sub(rf"<@!?{self.user.id}>", "", message.content).strip()
+                    if not prompt and replied_to_bot:
+                        prompt = "Continua a conversa tendo em conta a minha resposta anterior."
+                    if not prompt:
+                        prompt = "Olá! Em que posso ajudar?"
+
+                    try:
+                        async with message.channel.typing():
+                            answer = await self.chat_service.respond(
+                                message.guild.id,
+                                message.channel.id,
+                                message.author.id,
+                                prompt,
+                            )
+                        chunks = split_discord_message(answer)
+                        for index, chunk in enumerate(chunks):
+                            if index == 0:
+                                await message.reply(
+                                    chunk,
+                                    mention_author=False,
+                                    allowed_mentions=discord.AllowedMentions.none(),
+                                )
+                            else:
+                                await message.channel.send(
+                                    chunk,
+                                    allowed_mentions=discord.AllowedMentions.none(),
+                                )
+                    except ChatError as exc:
+                        await message.reply(
+                            str(exc),
+                            mention_author=False,
+                            allowed_mentions=discord.AllowedMentions.none(),
+                        )
+                    except discord.HTTPException as exc:
+                        logger.warning("Discord could not send a reply (%s).", type(exc).__name__)
+                    except Exception:
+                        logger.exception("Unexpected error while handling a chat message.")
+
+        await self.process_commands(message)
+
+    async def close(self) -> None:
+        if self.retention_cleanup.is_running():
+            self.retention_cleanup.cancel()
+        await super().close()
+        if self.provider is not None:
+            await self.provider.close()
+        await self.database.close()
