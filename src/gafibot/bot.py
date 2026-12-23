@@ -13,6 +13,7 @@ from gafibot.ai.gemini import GeminiProvider
 from gafibot.config import Settings
 from gafibot.database import Database
 from gafibot.services.chat import ChatError, ChatService
+from gafibot.services.chatroom import ChatroomInterjector
 from gafibot.utils.formatting import split_discord_message
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class GafiBot(commands.Bot):
         )
         self.provider: AIProvider | None = None
         self.chat_service: ChatService | None = None
+        self.chatroom_interjector: ChatroomInterjector | None = None
 
     async def setup_hook(self) -> None:
         await self.database.connect()
@@ -43,6 +45,11 @@ class GafiBot(commands.Bot):
         if self.settings.gemini_api_key:
             self.provider = GeminiProvider(self.settings)
             self.chat_service = ChatService(self.settings, self.database, self.provider)
+            self.chatroom_interjector = ChatroomInterjector(
+                self.settings,
+                self.database,
+                self.chat_service,
+            )
 
         from gafibot.cogs.admin import AdminCog
         from gafibot.cogs.general import GeneralCog
@@ -68,6 +75,51 @@ class GafiBot(commands.Bot):
     async def on_ready(self) -> None:
         user_id = self.user.id if self.user else "unknown"
         logger.info("Connected to Discord as %s (ID %s).", self.user, user_id)
+
+    async def _handle_chatroom_message(self, message: discord.Message) -> None:
+        """Check only the configured channel; all other server messages are ignored here."""
+        if (
+            self.chatroom_interjector is None
+            or message.guild is None
+            or message.type is not discord.MessageType.default
+            or message.attachments
+            or message.mentions
+            or message.role_mentions
+            or message.mention_everyone
+        ):
+            return
+
+        channel_id = await self.database.get_chatroom_channel(message.guild.id)
+        if channel_id is None or channel_id != message.channel.id:
+            return
+        if not await self.database.is_guild_enabled(message.guild.id):
+            return
+
+        decision = await self.chatroom_interjector.consider(
+            guild_id=message.guild.id,
+            channel_id=message.channel.id,
+            user_id=message.author.id,
+            content=message.content,
+        )
+        if decision is None:
+            return
+
+        try:
+            if decision.kind == "text":
+                await message.channel.send(
+                    decision.value,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            elif decision.kind == "gif" and decision.url:
+                embed = discord.Embed(colour=discord.Colour.blurple())
+                embed.set_image(url=decision.url)
+                embed.set_footer(text=f"GafiBot · {decision.value}")
+                await message.channel.send(
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+        except discord.HTTPException as exc:
+            logger.warning("Chatroom interjection could not be sent (%s).", type(exc).__name__)
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or message.webhook_id is not None or self.user is None:
@@ -148,6 +200,13 @@ class GafiBot(commands.Bot):
                         logger.warning("Discord could not send a reply (%s).", type(exc).__name__)
                     except Exception:
                         logger.exception("Unexpected error while handling a chat message.")
+
+        # The ambient feature is deliberately separate from direct mentions/replies.
+        elif message.type is discord.MessageType.default:
+            try:
+                await self._handle_chatroom_message(message)
+            except Exception:
+                logger.exception("Unexpected error while checking the configured chatroom.")
 
         await self.process_commands(message)
 

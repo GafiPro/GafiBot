@@ -50,7 +50,8 @@ class Database:
             CREATE TABLE IF NOT EXISTS guild_settings (
                 guild_id TEXT PRIMARY KEY,
                 ai_enabled INTEGER NOT NULL DEFAULT 1,
-                ai_channel_id TEXT
+                ai_channel_id TEXT,
+                chatroom_channel_id TEXT
             );
 
             CREATE TABLE IF NOT EXISTS user_settings (
@@ -68,9 +69,37 @@ class Database:
                 created_at REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_events(created_at);
-            CREATE INDEX IF NOT EXISTS idx_usage_guild_user ON usage_events(guild_id, user_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_usage_guild_user
+                ON usage_events(guild_id, user_id, created_at);
+
+            CREATE TABLE IF NOT EXISTS ambient_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_ambient_guild_time
+                ON ambient_events(guild_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_ambient_user_time
+                ON ambient_events(guild_id, user_id, created_at);
+
+            CREATE TABLE IF NOT EXISTS chatroom_gifs (
+                guild_id TEXT NOT NULL,
+                label TEXT NOT NULL COLLATE NOCASE,
+                url TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                PRIMARY KEY(guild_id, label)
+            );
             """
         )
+        # Upgrade databases created by earlier GafiBot versions.
+        cursor = await self._connection.execute("PRAGMA table_info(guild_settings)")
+        columns = {row["name"] for row in await cursor.fetchall()}
+        await cursor.close()
+        if "chatroom_channel_id" not in columns:
+            await self._connection.execute(
+                "ALTER TABLE guild_settings ADD COLUMN chatroom_channel_id TEXT"
+            )
         await self._connection.commit()
 
     def _conn(self) -> aiosqlite.Connection:
@@ -90,6 +119,7 @@ class Database:
         now = time.time()
         context_cutoff = now - self.context_ttl_seconds
         usage_cutoff = now - (30 * 86400)
+        ambient_cutoff = now - (48 * 3600)
         async with self._lock:
             conn = self._conn()
             await conn.execute(
@@ -97,6 +127,9 @@ class Database:
             )
             await conn.execute(
                 "DELETE FROM usage_events WHERE created_at < ?", (usage_cutoff,)
+            )
+            await conn.execute(
+                "DELETE FROM ambient_events WHERE created_at < ?", (ambient_cutoff,)
             )
             await conn.commit()
 
@@ -176,6 +209,7 @@ class Database:
             )
             await conn.execute("DELETE FROM user_settings WHERE user_id=?", (str(user_id),))
             await conn.execute("DELETE FROM usage_events WHERE user_id=?", (str(user_id),))
+            await conn.execute("DELETE FROM ambient_events WHERE user_id=?", (str(user_id),))
             await conn.commit()
             await self._checkpoint()
 
@@ -219,6 +253,97 @@ class Database:
             )
             await self._conn().commit()
 
+    async def get_chatroom_channel(self, guild_id: int) -> int | None:
+        async with self._lock:
+            cursor = await self._conn().execute(
+                "SELECT chatroom_channel_id FROM guild_settings WHERE guild_id=?",
+                (str(guild_id),),
+            )
+            row = await cursor.fetchone()
+            await cursor.close()
+        return int(row["chatroom_channel_id"]) if row and row["chatroom_channel_id"] else None
+
+    async def set_chatroom_channel(self, guild_id: int, channel_id: int | None) -> None:
+        async with self._lock:
+            await self._conn().execute(
+                """
+                INSERT INTO guild_settings(guild_id, chatroom_channel_id) VALUES(?, ?)
+                ON CONFLICT(guild_id)
+                DO UPDATE SET chatroom_channel_id=excluded.chatroom_channel_id
+                """,
+                (str(guild_id), str(channel_id) if channel_id is not None else None),
+            )
+            await self._conn().commit()
+
+    async def reserve_ambient_check(
+        self,
+        guild_id: int,
+        user_id: int,
+        global_cooldown_seconds: int,
+        user_cooldown_seconds: int,
+        max_per_hour: int,
+        max_per_day: int,
+    ) -> bool:
+        """Atomically reserve one ambient AI evaluation without storing message content."""
+        now = time.time()
+        hour_start = now - 3600
+        day_start = now - 86400
+        async with self._lock:
+            conn = self._conn()
+            await conn.execute("BEGIN IMMEDIATE")
+
+            cursor = await conn.execute(
+                "SELECT MAX(created_at) AS latest FROM ambient_events WHERE guild_id=?",
+                (str(guild_id),),
+            )
+            guild_last = (await cursor.fetchone())["latest"]
+            await cursor.close()
+
+            cursor = await conn.execute(
+                """
+                SELECT MAX(created_at) AS latest FROM ambient_events
+                WHERE guild_id=? AND user_id=?
+                """,
+                (str(guild_id), str(user_id)),
+            )
+            user_last = (await cursor.fetchone())["latest"]
+            await cursor.close()
+
+            cursor = await conn.execute(
+                """
+                SELECT COUNT(*) AS amount FROM ambient_events
+                WHERE guild_id=? AND created_at>=?
+                """,
+                (str(guild_id), hour_start),
+            )
+            hour_count = (await cursor.fetchone())["amount"]
+            await cursor.close()
+
+            cursor = await conn.execute(
+                """
+                SELECT COUNT(*) AS amount FROM ambient_events
+                WHERE guild_id=? AND created_at>=?
+                """,
+                (str(guild_id), day_start),
+            )
+            day_count = (await cursor.fetchone())["amount"]
+            await cursor.close()
+
+            cooling_down = (
+                guild_last is not None and now - guild_last < global_cooldown_seconds
+            ) or (user_last is not None and now - user_last < user_cooldown_seconds)
+
+            if cooling_down or hour_count >= max_per_hour or day_count >= max_per_day:
+                await conn.rollback()
+                return False
+
+            await conn.execute(
+                "INSERT INTO ambient_events(guild_id, user_id, created_at) VALUES(?, ?, ?)",
+                (str(guild_id), str(user_id), now),
+            )
+            await conn.commit()
+            return True
+
     async def get_user_preferences(self, guild_id: int, user_id: int) -> dict[str, str]:
         async with self._lock:
             cursor = await self._conn().execute(
@@ -248,6 +373,64 @@ class Database:
                 (str(guild_id), str(user_id), value),
             )
             await self._conn().commit()
+
+    async def list_chatroom_gifs(self, guild_id: int) -> list[dict[str, str]]:
+        async with self._lock:
+            cursor = await self._conn().execute(
+                """
+                SELECT label, url FROM chatroom_gifs
+                WHERE guild_id=? ORDER BY label COLLATE NOCASE
+                """,
+                (str(guild_id),),
+            )
+            rows = await cursor.fetchall()
+            await cursor.close()
+        return [{"label": row["label"], "url": row["url"]} for row in rows]
+
+    async def add_chatroom_gif(
+        self, guild_id: int, label: str, url: str, maximum: int = 20
+    ) -> tuple[bool, str | None]:
+        label = label.strip()
+        async with self._lock:
+            conn = self._conn()
+            await conn.execute("BEGIN IMMEDIATE")
+            cursor = await conn.execute(
+                "SELECT COUNT(*) AS amount FROM chatroom_gifs WHERE guild_id=?",
+                (str(guild_id),),
+            )
+            count = (await cursor.fetchone())["amount"]
+            await cursor.close()
+            cursor = await conn.execute(
+                "SELECT 1 FROM chatroom_gifs WHERE guild_id=? AND label=?",
+                (str(guild_id), label),
+            )
+            exists = await cursor.fetchone() is not None
+            await cursor.close()
+            if not exists and count >= maximum:
+                await conn.rollback()
+                return False, f"A biblioteca tem o limite de {maximum} GIFs."
+            await conn.execute(
+                """
+                INSERT INTO chatroom_gifs(guild_id, label, url, created_at)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(guild_id, label)
+                DO UPDATE SET url=excluded.url, created_at=excluded.created_at
+                """,
+                (str(guild_id), label, url, time.time()),
+            )
+            await conn.commit()
+        return True, None
+
+    async def remove_chatroom_gif(self, guild_id: int, label: str) -> bool:
+        async with self._lock:
+            cursor = await self._conn().execute(
+                "DELETE FROM chatroom_gifs WHERE guild_id=? AND label=?",
+                (str(guild_id), label.strip()),
+            )
+            deleted = cursor.rowcount > 0
+            await cursor.close()
+            await self._conn().commit()
+        return deleted
 
     async def reserve_usage(
         self,

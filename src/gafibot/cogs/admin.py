@@ -8,6 +8,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from gafibot.services.chatroom import LABEL_PATTERN, validate_gif_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,7 +31,7 @@ class AdminCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(name="ai_channel", description="Define o canal onde o GafiBot pode responder.")
+    @app_commands.command(name="ai_channel", description="Define o canal onde o GafiBot responde a perguntas diretas.")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.checks.has_permissions(manage_guild=True)
     async def ai_channel(
@@ -45,15 +47,188 @@ class AdminCog(commands.Cog):
             channel.id if channel is not None else None,
         )
         message = (
-            f"O GafiBot está limitado a {channel.mention}."
+            f"As respostas diretas do GafiBot estão limitadas a {channel.mention}."
             if channel is not None
-            else "O GafiBot pode responder em qualquer canal."
+            else "As respostas diretas do GafiBot podem acontecer em qualquer canal."
         )
         await interaction.response.send_message(
             message,
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
+
+    @app_commands.command(name="chatroom", description="Escolhe o canal da participação espontânea e rara do GafiBot.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def chatroom(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.TextChannel,
+    ) -> None:
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
+            return
+        await self.bot.database.set_chatroom_channel(interaction.guild_id, channel.id)
+        interjector = getattr(self.bot, "chatroom_interjector", None)
+        if interjector is not None:
+            interjector.clear_guild(interaction.guild_id)
+        await interaction.response.send_message(
+            f"Chatroom definida para {channel.mention}. O GafiBot só vai considerar interjeições nesse canal.",
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @app_commands.command(name="chatroom_off", description="Desliga a participação espontânea do GafiBot.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def chatroom_off(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
+            return
+        await self.bot.database.set_chatroom_channel(interaction.guild_id, None)
+        interjector = getattr(self.bot, "chatroom_interjector", None)
+        if interjector is not None:
+            interjector.clear_guild(interaction.guild_id)
+        await interaction.response.send_message(
+            "A participação espontânea foi desligada. As respostas normais a menções continuam disponíveis.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="chatroom_status", description="Mostra a configuração da participação espontânea.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def chatroom_status(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
+            return
+        channel_id = await self.bot.database.get_chatroom_channel(interaction.guild_id)
+        gifs = await self.bot.database.list_chatroom_gifs(interaction.guild_id)
+        channel = self.bot.get_channel(channel_id) if channel_id is not None else None
+        active = (
+            channel_id is not None
+            and self.bot.chat_service is not None
+            and self.bot.settings.ai_enabled
+            and self.bot.settings.allow_api_calls
+        )
+        settings = self.bot.settings
+        embed = discord.Embed(
+            title="GafiBot — Chatroom",
+            colour=discord.Colour.green() if active else discord.Colour.orange(),
+        )
+        embed.add_field(
+            name="Estado",
+            value="Ativa" if active else "Desligada ou IA não configurada",
+            inline=True,
+        )
+        embed.add_field(
+            name="Canal",
+            value=channel.mention if isinstance(channel, discord.TextChannel) else "Não definido",
+            inline=True,
+        )
+        embed.add_field(
+            name="Probabilidade inicial",
+            value=f"{settings.chatroom_reply_chance * 100:.2f}% por mensagem elegível",
+            inline=True,
+        )
+        embed.add_field(
+            name="Limites de proteção",
+            value=(
+                f"Cooldown global: {settings.chatroom_global_cooldown_seconds}s\n"
+                f"Cooldown por pessoa: {settings.chatroom_user_cooldown_seconds}s\n"
+                f"Máximo de avaliações: {settings.chatroom_max_checks_per_hour}/hora e "
+                f"{settings.chatroom_max_checks_per_day}/dia"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Biblioteca de GIFs",
+            value=f"{len(gifs)} GIF(s) aprovados por administradores",
+            inline=True,
+        )
+        embed.add_field(
+            name="Contexto",
+            value=(
+                f"Até {settings.chatroom_context_messages} mensagens / "
+                f"{settings.chatroom_context_ttl_seconds}s em memória; não é guardado na base de dados."
+            ),
+            inline=False,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="chatroom_gif_add", description="Adiciona um GIF aprovado à biblioteca da chatroom.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.describe(
+        label="Nome curto que a IA pode selecionar (ex.: shocked)",
+        url="URL HTTPS direta de um ficheiro GIF aprovado",
+    )
+    async def chatroom_gif_add(
+        self,
+        interaction: discord.Interaction,
+        label: str,
+        url: str,
+    ) -> None:
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
+            return
+        if not LABEL_PATTERN.fullmatch(label.strip()):
+            await interaction.response.send_message(
+                "O nome deve ter 1–24 caracteres: letras, números, hífen ou underscore.",
+                ephemeral=True,
+            )
+            return
+        if not validate_gif_url(url):
+            await interaction.response.send_message(
+                "URL recusado. Usa um link HTTPS direto terminado em .gif, alojado em media.giphy.com, "
+                "cdn.discordapp.com ou media.discordapp.net. Confirma manualmente que o GIF é adequado.",
+                ephemeral=True,
+            )
+            return
+        added, reason = await self.bot.database.add_chatroom_gif(
+            interaction.guild_id,
+            label.strip(),
+            url.strip(),
+            maximum=20,
+        )
+        if not added:
+            await interaction.response.send_message(reason or "Não foi possível adicionar o GIF.", ephemeral=True)
+            return
+        await interaction.response.send_message(
+            f"GIF **{label.strip()}** adicionado à biblioteca aprovada.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="chatroom_gif_remove", description="Remove um GIF da biblioteca da chatroom.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def chatroom_gif_remove(
+        self, interaction: discord.Interaction, label: str
+    ) -> None:
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
+            return
+        removed = await self.bot.database.remove_chatroom_gif(interaction.guild_id, label)
+        await interaction.response.send_message(
+            f"GIF **{label}** removido." if removed else f"Não encontrei o GIF **{label}**.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="chatroom_gif_list", description="Lista os GIFs aprovados para a chatroom.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def chatroom_gif_list(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
+            return
+        gifs = await self.bot.database.list_chatroom_gifs(interaction.guild_id)
+        description = "\n".join(f"• **{gif['label']}**" for gif in gifs) or "Ainda não há GIFs aprovados."
+        embed = discord.Embed(
+            title="Biblioteca de GIFs da chatroom",
+            description=description,
+            colour=discord.Colour.blurple(),
+        )
+        embed.set_footer(text="Apenas administradores podem adicionar ou remover GIFs.")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="ai_usage", description="Mostra a utilização aproximada de IA neste servidor.")
     @app_commands.default_permissions(manage_guild=True)

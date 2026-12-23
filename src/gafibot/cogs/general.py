@@ -89,7 +89,8 @@ class GeneralCog(commands.Cog):
             name="Preferências e diversão",
             value="**/personality** · Alterar estilo\n**/language** · Definir idioma\n"
             "**/privacy** · Ver informação de privacidade\n**/status** · Estado do bot\n"
-            "**/coinflip**, **/roll**, **/random** · Comandos rápidos",
+            "**/coinflip**, **/roll**, **/random** · Comandos rápidos\n"
+            "**/chatroom**, **/chatroom_off** · Configuração de administrador",
             inline=False,
         )
         embed.set_footer(text="GafiBot • Respostas de IA sujeitas a limites e filtros de segurança")
@@ -115,6 +116,9 @@ class GeneralCog(commands.Cog):
     @app_commands.command(name="forget", description="Apaga o contexto e as preferências guardadas sobre ti.")
     async def forget(self, interaction: discord.Interaction) -> None:
         await self.bot.database.forget_user(interaction.user.id)
+        interjector = getattr(self.bot, "chatroom_interjector", None)
+        if interjector is not None:
+            interjector.clear_user_everywhere(interaction.user.id)
         await interaction.response.send_message(
             "Os dados de conversa e as preferências guardadas para a tua conta foram apagados.",
             ephemeral=True,
@@ -144,6 +148,34 @@ class GeneralCog(commands.Cog):
         embed.add_field(
             name="Controlos",
             value="Usa /reset para limpar o contexto deste canal ou /forget para apagar os teus dados.",
+            inline=False,
+        )
+        chatroom_channel_id = (
+            await self.bot.database.get_chatroom_channel(interaction.guild_id)
+            if interaction.guild_id is not None
+            else None
+        )
+        if chatroom_channel_id is None:
+            chatroom_description = "A participação espontânea não está ativa neste servidor."
+        else:
+            chatroom_channel = self.bot.get_channel(chatroom_channel_id)
+            channel_name = (
+                chatroom_channel.mention
+                if isinstance(chatroom_channel, discord.TextChannel)
+                else "um canal configurado"
+            )
+            chatroom_description = (
+                f"Na chatroom {channel_name}, o bot mantém até "
+                f"{self.bot.settings.chatroom_context_messages} mensagens em memória por "
+                f"{self.bot.settings.chatroom_context_ttl_seconds} segundos. "
+                "Não as grava na base de dados. Só depois de um sorteio local de "
+                f"{self.bot.settings.chatroom_reply_chance * 100:.2f}% por mensagem elegível "
+                "e de passar os limites anti-spam é que o contexto recente pode ser enviado "
+                "ao Gemini para decidir entre uma interjeição ou silêncio."
+            )
+        embed.add_field(
+            name="Participação espontânea",
+            value=chatroom_description,
             inline=False,
         )
         embed.add_field(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from collections.abc import Sequence
 
 from gafibot.ai.base import AIProvider
 from gafibot.ai.gemini import AIProviderError
@@ -10,6 +12,8 @@ from gafibot.config import Settings
 from gafibot.database import Database
 from gafibot.security.moderation import moderate_input, moderate_output
 from gafibot.services.limits import CooldownManager
+
+logger = logging.getLogger(__name__)
 
 
 class ChatError(RuntimeError):
@@ -75,3 +79,35 @@ class ChatService:
             guild_id, channel_id, user_id, prompt[: self.settings.max_input_chars], answer
         )
         return answer
+
+    async def judge_chatroom(
+        self,
+        guild_id: int,
+        user_id: int,
+        context: Sequence[str],
+        gif_labels: Sequence[str],
+    ) -> str | None:
+        """Use the same usage limits and concurrency pool as direct chat, without saving context."""
+        if not self.settings.ai_enabled or not self.settings.allow_api_calls:
+            return None
+
+        reserved, _ = await self.database.reserve_usage(
+            guild_id,
+            user_id,
+            self.settings.max_user_requests_per_day,
+            self.settings.max_guild_requests_per_day,
+            self.settings.max_monthly_requests,
+        )
+        if not reserved:
+            logger.info("Chatroom AI check skipped because a configured usage limit was reached.")
+            return None
+
+        async with self._semaphore:
+            try:
+                return await self.provider.judge_chatroom(context, gif_labels)
+            except AIProviderError as exc:
+                logger.warning("Chatroom AI judge unavailable (%s).", type(exc).__name__)
+                return None
+            except Exception:
+                logger.exception("Unexpected error in chatroom AI judge.")
+                return None

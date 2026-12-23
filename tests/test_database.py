@@ -1,4 +1,5 @@
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -31,4 +32,70 @@ async def test_daily_usage_limit_is_enforced(tmp_path: Path) -> None:
     allowed, reason = await database.reserve_usage(1, 100, 1, 10, 10)
     assert not allowed
     assert reason == "Atingiste o limite diário de pedidos."
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_chatroom_channel_and_gif_library_are_persistent(tmp_path: Path) -> None:
+    database = Database(tmp_path / "chatroom.sqlite3", 24, 10)
+    await database.connect()
+
+    assert await database.get_chatroom_channel(55) is None
+    await database.set_chatroom_channel(55, 987)
+    assert await database.get_chatroom_channel(55) == 987
+
+    added, reason = await database.add_chatroom_gif(
+        55,
+        "surprised",
+        "https://media.giphy.com/media/example/giphy.gif",
+    )
+    assert added and reason is None
+    gifs = await database.list_chatroom_gifs(55)
+    assert gifs == [{
+        "label": "surprised",
+        "url": "https://media.giphy.com/media/example/giphy.gif",
+    }]
+
+    assert await database.remove_chatroom_gif(55, "surprised")
+    assert await database.list_chatroom_gifs(55) == []
+    await database.set_chatroom_channel(55, None)
+    assert await database.get_chatroom_channel(55) is None
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_ambient_checks_have_global_cooldown_and_caps(tmp_path: Path) -> None:
+    database = Database(tmp_path / "ambient.sqlite3", 24, 10)
+    await database.connect()
+
+    assert await database.reserve_ambient_check(1, 10, 180, 900, 4, 12)
+    # The same server is cooling down, even if a different user triggers the next roll.
+    assert not await database.reserve_ambient_check(1, 11, 180, 900, 4, 12)
+    assert not await database.reserve_ambient_check(1, 10, 180, 900, 4, 12)
+
+    # A different server has independent rate limits.
+    assert await database.reserve_ambient_check(2, 10, 180, 900, 4, 12)
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_existing_database_is_migrated_with_chatroom_column(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """
+        CREATE TABLE guild_settings (
+            guild_id TEXT PRIMARY KEY,
+            ai_enabled INTEGER NOT NULL DEFAULT 1,
+            ai_channel_id TEXT
+        )
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    database = Database(path, 24, 10)
+    await database.connect()
+    await database.set_chatroom_channel(77, 1234)
+    assert await database.get_chatroom_channel(77) == 1234
     await database.close()
