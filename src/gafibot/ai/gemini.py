@@ -88,6 +88,7 @@ class GeminiProvider:
                         "max_output_tokens": self._settings.max_output_tokens,
                         "thinking_level": "low",
                     },
+                    timeout=30.0,
                     store=False,
                 )
                 answer = (getattr(interaction, "output_text", None) or "").strip()
@@ -184,6 +185,7 @@ Output only that protocol. No Markdown, no explanation, no mentions, no links an
                         "max_output_tokens": 100,
                         "thinking_level": "low",
                     },
+                    timeout=30.0,
                     store=False,
                 )
                 result = (getattr(interaction, "output_text", None) or "").strip()
