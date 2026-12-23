@@ -179,6 +179,16 @@ class GeneralCog(commands.Cog):
             inline=False,
         )
         embed.add_field(
+            name="Registos anti-spam da chatroom",
+            value=(
+                "Para aplicar cooldowns e limites, guardo temporariamente o ID do servidor, "
+                "o ID do utilizador e a hora de cada avaliação, durante no máximo 48 horas. "
+                "Não guardo o texto das mensagens da chatroom na base de dados. "
+                "O comando /forget também apaga estes registos."
+            ),
+            inline=False,
+        )
+        embed.add_field(
             name="Fornecedor de IA",
             value=(
                 "As perguntas são enviadas à API Gemini para gerar respostas. "

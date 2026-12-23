@@ -25,6 +25,10 @@ class AdminCog(commands.Cog):
             await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
             return
         await self.bot.database.set_guild_enabled(interaction.guild_id, enabled)
+        if not enabled:
+            interjector = getattr(self.bot, "chatroom_interjector", None)
+            if interjector is not None:
+                interjector.clear_guild(interaction.guild_id)
         state = "ativadas" if enabled else "desativadas"
         await interaction.response.send_message(
             f"As respostas de IA foram **{state}** neste servidor.",

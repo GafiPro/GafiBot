@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,19 @@ def _int(name: str, default: int, minimum: int, maximum: int) -> int:
     return value
 
 
+def _float(name: str, default: float, minimum: float, maximum: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigurationError(f"{name} must be a number.") from exc
+    if not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ConfigurationError(f"{name} must be between {minimum} and {maximum}.")
+    return value
+
+
 def _ids(name: str) -> frozenset[int]:
     raw = os.getenv(name, "")
     values: set[int] = set()
@@ -70,6 +84,14 @@ class Settings:
     max_guild_requests_per_day: int
     max_monthly_requests: int
     max_concurrent_requests: int
+    chatroom_reply_chance: float
+    chatroom_global_cooldown_seconds: int
+    chatroom_user_cooldown_seconds: int
+    chatroom_max_checks_per_hour: int
+    chatroom_max_checks_per_day: int
+    chatroom_context_messages: int
+    chatroom_context_ttl_seconds: int
+    chatroom_max_message_chars: int
     owner_ids: frozenset[int]
     log_level: str
 
@@ -121,6 +143,18 @@ class Settings:
             max_guild_requests_per_day=_int("MAX_GUILD_REQUESTS_PER_DAY", 200, 1, 100000),
             max_monthly_requests=_int("MAX_MONTHLY_REQUESTS", 1000, 1, 1000000),
             max_concurrent_requests=_int("MAX_CONCURRENT_REQUESTS", 3, 1, 20),
+            chatroom_reply_chance=_float("CHATROOM_REPLY_CHANCE", 0.007, 0.0, 0.02),
+            chatroom_global_cooldown_seconds=_int(
+                "CHATROOM_GLOBAL_COOLDOWN_SECONDS", 180, 0, 86400
+            ),
+            chatroom_user_cooldown_seconds=_int(
+                "CHATROOM_USER_COOLDOWN_SECONDS", 900, 0, 604800
+            ),
+            chatroom_max_checks_per_hour=_int("CHATROOM_MAX_CHECKS_PER_HOUR", 4, 1, 100),
+            chatroom_max_checks_per_day=_int("CHATROOM_MAX_CHECKS_PER_DAY", 12, 1, 1000),
+            chatroom_context_messages=_int("CHATROOM_CONTEXT_MESSAGES", 8, 0, 20),
+            chatroom_context_ttl_seconds=_int("CHATROOM_CONTEXT_TTL_SECONDS", 120, 1, 3600),
+            chatroom_max_message_chars=_int("CHATROOM_MAX_MESSAGE_CHARS", 600, 50, 4000),
             owner_ids=_ids("OWNER_IDS"),
             log_level=log_level,
         )

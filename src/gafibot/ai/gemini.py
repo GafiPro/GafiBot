@@ -14,10 +14,10 @@ from gafibot.security.moderation import SYSTEM_INSTRUCTION
 logger = logging.getLogger(__name__)
 
 SAFETY_SETTINGS = [
-    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_LOW_AND_ABOVE"},
-    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_LOW_AND_ABOVE"},
-    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_LOW_AND_ABOVE"},
-    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_LOW_AND_ABOVE"},
+    {"type": "hate_speech", "threshold": "block_low_and_above"},
+    {"type": "harassment", "threshold": "block_low_and_above"},
+    {"type": "sexually_explicit", "threshold": "block_low_and_above"},
+    {"type": "dangerous_content", "threshold": "block_low_and_above"},
 ]
 
 

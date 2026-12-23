@@ -99,3 +99,18 @@ async def test_existing_database_is_migrated_with_chatroom_column(tmp_path: Path
     await database.set_chatroom_channel(77, 1234)
     assert await database.get_chatroom_channel(77) == 1234
     await database.close()
+
+
+
+@pytest.mark.asyncio
+async def test_ambient_hourly_and_daily_caps_are_enforced(tmp_path: Path) -> None:
+    database = Database(tmp_path / "ambient-caps.sqlite3", 24, 10)
+    await database.connect()
+
+    assert await database.reserve_ambient_check(1, 10, 0, 0, 1, 12)
+    assert not await database.reserve_ambient_check(1, 11, 0, 0, 1, 12)
+
+    assert await database.reserve_ambient_check(2, 10, 0, 0, 10, 1)
+    assert not await database.reserve_ambient_check(2, 11, 0, 0, 10, 1)
+
+    await database.close()

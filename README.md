@@ -5,6 +5,7 @@ GafiBot is a conversational AI assistant for Discord. Mention the bot or reply t
 ## Current implementation
 
 - Responds to direct mentions and replies to its own messages.
+- Optional, rare AI interjections in one administrator-selected channel per server, behind a local 0.7% random gate.
 - Uses Google's official Google Gen AI Python SDK and the Gemini Interactions API.
 - Keeps conversation context locally in SQLite, separated by server, channel and user.
 - Sends Gemini interactions with server-side interaction storage disabled.
@@ -30,7 +31,7 @@ This is an initial production-minded foundation, not a claim that every feature 
 
 1. Open the Discord Developer Portal and create an application.
 2. Add a Bot user and copy its token.
-3. Under Bot settings, enable the **Message Content Intent**. GafiBot needs this to read messages that mention it and replies to its own messages.
+3. Under Bot settings, enable the privileged **Message Content Intent**. GafiBot needs it for direct mentions/replies and to inspect eligible messages in the one explicitly configured chatroom channel. Without access to this privileged intent, normal chatroom messages will not be available to the bot. Review Discord's current privileged-intent requirements for your application's size and verification status.
 4. Under OAuth2 URL Generator, select the **bot** and **applications.commands** scopes.
 5. Give it only the permissions it needs: View Channels, Send Messages, Read Message History and Use Application Commands.
 6. Invite it to your server.
@@ -99,6 +100,14 @@ python -m gafibot.main
 | MAX_GUILD_REQUESTS_PER_DAY | Daily per-server request cap | 200 |
 | MAX_MONTHLY_REQUESTS | Global rolling 30-day request cap | 1000 |
 | MAX_CONCURRENT_REQUESTS | Maximum simultaneous AI requests | 3 |
+| CHATROOM_REPLY_CHANCE | Local probability gate for each eligible chatroom message (0–0.02) | 0.007 |
+| CHATROOM_GLOBAL_COOLDOWN_SECONDS | Minimum gap between chatroom AI checks in one server | 180 |
+| CHATROOM_USER_COOLDOWN_SECONDS | Minimum gap between chatroom checks caused by the same user | 900 |
+| CHATROOM_MAX_CHECKS_PER_HOUR | Maximum chatroom AI checks per server per rolling hour | 4 |
+| CHATROOM_MAX_CHECKS_PER_DAY | Maximum chatroom AI checks per server per rolling 24 hours | 12 |
+| CHATROOM_CONTEXT_MESSAGES | Maximum recent eligible chatroom messages held in RAM | 8 |
+| CHATROOM_CONTEXT_TTL_SECONDS | Maximum age of chatroom context in RAM | 120 |
+| CHATROOM_MAX_MESSAGE_CHARS | Maximum characters accepted from one chatroom message | 600 |
 | OWNER_IDS | Optional comma-separated Discord user IDs for owner diagnostics | Empty |
 | LOG_LEVEL | Logging verbosity | INFO |
 
@@ -178,10 +187,22 @@ These commands require Manage Server permission:
 - **/ai_toggle** — enable or disable AI replies in the server.
 - **/ai_channel** — restrict AI replies to one text channel, or clear the restriction.
 - **/ai_usage** — show request counts for the server.
+- **/chatroom** — select the single channel where rare unsolicited interjections are allowed.
+- **/chatroom_off** — disable spontaneous interjections for the server.
+- **/chatroom_status** — inspect the chatroom settings and current availability.
+- **/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** — manage the server's manually approved GIF library.
 
 The **/owner_status** command is available only to IDs listed in **OWNER_IDS**.
 
 ## 8. Safety and privacy
+
+### Optional chatroom interjections
+
+The feature is off until a server administrator selects a channel with **/chatroom**. It only inspects regular messages in that one channel; other channels are ignored by the chatroom handler. The local random gate defaults to **0.7% per eligible message** and is checked before any AI call. Further server/user cooldowns and hourly/daily quotas apply. If the judge does not find a clearly safe, funny and relevant moment, it returns silence.
+
+Recent eligible messages are kept temporarily in RAM (8 messages / 120 seconds by default), not in the SQLite conversation table. After a successful random gate and quota checks, that short context may be sent to Gemini for the decision. For anti-spam limits, GafiBot stores only server ID, user ID and event timestamp in SQLite; these event records are purged after 48 hours and contain no message text. **/forget** deletes a user's ambient event records as well as their saved conversation data.
+
+Administrators can add only manually approved direct HTTPS GIF URLs from the documented host allowlist. The model chooses a label; it cannot invent a URL or search the web for a GIF.
 
 GafiBot applies several layers:
 
