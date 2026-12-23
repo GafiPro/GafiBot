@@ -26,5 +26,5 @@ jobs:
         run: ruff check .
       - name: Run tests
         run: pytest -q
-      - name: Audit dependencies
-        run: pip-audit
+      - name: Audit third-party dependencies
+        run: pip-audit --skip-editable

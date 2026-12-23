@@ -223,10 +223,10 @@ Run checks:
 ~~~bash
 ruff check .
 pytest -q
-pip-audit
+pip-audit --skip-editable
 ~~~
 
-GitHub Actions runs linting and tests on pushes and pull requests to main and develop.
+GitHub Actions runs linting, tests and third-party dependency auditing on pushes and pull requests to main and develop.
 
 ## Known limitations in this initial version
 
