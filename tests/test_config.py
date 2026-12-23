@@ -56,6 +56,7 @@ def test_chatroom_probability_can_be_disabled(clean_environment, monkeypatch):
     [
         ("CHATROOM_GLOBAL_COOLDOWN_SECONDS", "-1"),
         ("CHATROOM_MAX_CHECKS_PER_HOUR", "0"),
+        ("CHATROOM_CONTEXT_MESSAGES", "0"),
         ("CHATROOM_CONTEXT_MESSAGES", "21"),
         ("CHATROOM_CONTEXT_TTL_SECONDS", "0"),
         ("CHATROOM_MAX_MESSAGE_CHARS", "49"),

@@ -90,7 +90,8 @@ class GeneralCog(commands.Cog):
             value="**/personality** · Alterar estilo\n**/language** · Definir idioma\n"
             "**/privacy** · Ver informação de privacidade\n**/status** · Estado do bot\n"
             "**/coinflip**, **/roll**, **/random** · Comandos rápidos\n"
-            "**/chatroom**, **/chatroom_off** · Configuração de administrador",
+            "**/chatroom**, **/chatroom_off**, **/chatroom_status** · Participação espontânea\n"
+            "**/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** · GIFs aprovados",
             inline=False,
         )
         embed.set_footer(text="GafiBot • Respostas de IA sujeitas a limites e filtros de segurança")

@@ -108,20 +108,37 @@ class AdminCog(commands.Cog):
         channel_id = await self.bot.database.get_chatroom_channel(interaction.guild_id)
         gifs = await self.bot.database.list_chatroom_gifs(interaction.guild_id)
         channel = self.bot.get_channel(channel_id) if channel_id is not None else None
+        settings = self.bot.settings
+        guild_enabled = await self.bot.database.is_guild_enabled(interaction.guild_id)
         active = (
             channel_id is not None
             and self.bot.chat_service is not None
-            and self.bot.settings.ai_enabled
-            and self.bot.settings.allow_api_calls
+            and settings.ai_enabled
+            and settings.allow_api_calls
+            and guild_enabled
+            and settings.chatroom_reply_chance > 0
         )
-        settings = self.bot.settings
+        if active:
+            state = "Ativa"
+        elif channel_id is None:
+            state = "Sem canal configurado"
+        elif not guild_enabled or not settings.ai_enabled:
+            state = "IA desativada neste servidor ou na configuração global"
+        elif settings.chatroom_reply_chance <= 0:
+            state = "Probabilidade configurada como 0%"
+        elif self.bot.chat_service is None:
+            state = "Integração Gemini não configurada"
+        elif not settings.allow_api_calls:
+            state = "Pedidos à API bloqueados por configuração"
+        else:
+            state = "Inativa"
         embed = discord.Embed(
             title="GafiBot — Chatroom",
             colour=discord.Colour.green() if active else discord.Colour.orange(),
         )
         embed.add_field(
             name="Estado",
-            value="Ativa" if active else "Desligada ou IA não configurada",
+            value=state,
             inline=True,
         )
         embed.add_field(

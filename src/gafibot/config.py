@@ -152,7 +152,7 @@ class Settings:
             ),
             chatroom_max_checks_per_hour=_int("CHATROOM_MAX_CHECKS_PER_HOUR", 4, 1, 100),
             chatroom_max_checks_per_day=_int("CHATROOM_MAX_CHECKS_PER_DAY", 12, 1, 1000),
-            chatroom_context_messages=_int("CHATROOM_CONTEXT_MESSAGES", 8, 0, 20),
+            chatroom_context_messages=_int("CHATROOM_CONTEXT_MESSAGES", 8, 1, 20),
             chatroom_context_ttl_seconds=_int("CHATROOM_CONTEXT_TTL_SECONDS", 120, 1, 3600),
             chatroom_max_message_chars=_int("CHATROOM_MAX_MESSAGE_CHARS", 600, 50, 4000),
             owner_ids=_ids("OWNER_IDS"),
