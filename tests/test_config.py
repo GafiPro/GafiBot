@@ -1,7 +1,4 @@
-import asyncio
-
 import pytest
-
 from gafibot.config import ConfigurationError, Settings
 from gafibot.services.chatroom import ChatroomInterjector
 
