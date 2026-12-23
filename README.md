@@ -39,7 +39,7 @@ Do not share the bot token with anyone. If it is ever exposed, reset it in the D
 
 ## 2. Configure Gemini
 
-Create a Gemini API key in Google AI Studio. The configured model is selectable through the environment variable **GEMINI_MODEL**. The initial default is **gemini-4-hydrogen**, shown in the current official Google Gen AI SDK examples; model access and quotas depend on your Google project and may change.
+Create a Gemini API key in Google AI Studio. The configured model is selectable through the environment variable **GEMINI_MODEL**. The initial default is **gemini-helium** based on current provider guidance, but model names, access, capacity and quotas can change. Confirm the model is listed and enabled for your own Gemini API project before using it. You can set another available model in the host's environment variables without changing the source code.
 
 The official Python package is **google-genai**. GafiBot uses the Interactions API and sets **store=False** so it does not rely on provider-side conversation state. The bot keeps only the configured local context.
 
@@ -85,7 +85,7 @@ python -m gafibot.main
 |---|---|---|
 | DISCORD_TOKEN | Discord bot token | Required |
 | GEMINI_API_KEY | Gemini API key | Required for AI |
-| GEMINI_MODEL | Primary model ID | gemini-4-hydrogen |
+| GEMINI_MODEL | Primary model ID | gemini-helium |
 | GEMINI_FALLBACK_MODELS | Comma-separated fallback model IDs | Empty |
 | AI_ENABLED | Global AI feature switch | true |
 | ALLOW_API_CALLS | Explicit opt-in before provider requests | false |

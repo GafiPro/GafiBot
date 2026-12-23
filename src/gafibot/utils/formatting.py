@@ -17,15 +17,24 @@ def split_discord_message(text: str, limit: int = 1900) -> list[str]:
     """Split long text into Discord-sized chunks while balancing code fences."""
     if limit < 100:
         raise ValueError("The Discord message limit must be at least 100 characters.")
+
     remaining = sanitise_mentions(text).strip()
     if not remaining:
         return ["Não foi gerado texto para apresentar."]
 
     chunks: list[str] = []
-    reopen_fence = False
+    code_continues = False
 
-    while len(remaining) + (4 if reopen_fence else 0) > limit - 4:
-        prefix = f"{FENCE}\n" if reopen_fence else ""
+    while True:
+        prefix = f"{FENCE}\n" if code_continues else ""
+        if len(prefix) + len(remaining) <= limit:
+            final = prefix + remaining
+            if final.count(FENCE) % 2:
+                final += f"\n{FENCE}"
+            if final.strip():
+                chunks.append(final)
+            break
+
         available = limit - len(prefix) - 4
         boundary = remaining.rfind("\n", 0, available + 1)
         if boundary < available // 2:
@@ -39,16 +48,10 @@ def split_discord_message(text: str, limit: int = 1900) -> list[str]:
             piece = remaining[:available]
             remaining = remaining[available:]
 
-        has_open_fence = piece.count(FENCE) % 2 == 1
-        if has_open_fence:
-            piece += f"\n{FENCE}"
-        chunks.append(prefix + piece)
-        reopen_fence = has_open_fence
+        chunk = prefix + piece
+        code_continues = bool(chunk.count(FENCE) % 2)
+        if code_continues:
+            chunk += f"\n{FENCE}"
+        chunks.append(chunk)
 
-    final_prefix = f"{FENCE}\n" if reopen_fence else ""
-    final_chunk = final_prefix + remaining
-    if final_chunk.count(FENCE) % 2 == 1:
-        final_chunk += f"\n{FENCE}"
-    if final_chunk.strip():
-        chunks.append(final_chunk)
-    return [chunk for chunk in chunks if chunk]
+    return chunks

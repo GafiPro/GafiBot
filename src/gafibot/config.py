@@ -95,7 +95,7 @@ class Settings:
             for model in os.getenv("GEMINI_FALLBACK_MODELS", "").split(",")
             if model.strip()
         )
-        model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip()
+        model = os.getenv("GEMINI_MODEL", "gemini-helium").strip()
         if not model:
             raise ConfigurationError("GEMINI_MODEL cannot be empty.")
 
