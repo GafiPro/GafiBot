@@ -59,7 +59,7 @@ class AdminCog(commands.Cog):
         message = (
             f"As respostas diretas do GafiBot estão limitadas a {channel.mention}."
             if channel is not None
-            else "As respostas diretas do GafiBot podem acontecer em qualquer canal."
+            else "Respostas diretas de IA desativadas. Só voltam a funcionar depois de escolheres um canal com /ai_channel."
         )
         await interaction.response.send_message(
             message,
@@ -248,7 +248,7 @@ class AdminCog(commands.Cog):
             description=description,
             colour=discord.Colour.blurple(),
         )
-        embed.set_footer(text="Apenas administradores podem adicionar ou remover GIFs.")
+        embed.set_footer(text="Só a conta definida em BOT_OWNER_ID pode gerir esta biblioteca.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="ai_usage", description="Mostra a utilização aproximada de IA neste servidor.")
