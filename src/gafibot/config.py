@@ -52,18 +52,16 @@ def _float(name: str, default: float, minimum: float, maximum: float) -> float:
     return value
 
 
-def _ids(name: str) -> frozenset[int]:
-    raw = os.getenv(name, "")
-    values: set[int] = set()
-    for item in raw.split(","):
-        item = item.strip()
-        if not item:
-            continue
-        try:
-            values.add(int(item))
-        except ValueError as exc:
-            raise ConfigurationError(f"{name} must contain comma-separated numeric IDs.") from exc
-    return frozenset(values)
+def _optional_id(name: str) -> int | None:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None
+    if not raw.isdecimal():
+        raise ConfigurationError(f"{name} must contain one numeric Discord user ID.")
+    value = int(raw)
+    if not 0 < value < 2**64:
+        raise ConfigurationError(f"{name} is outside the valid Discord ID range.")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +90,7 @@ class Settings:
     chatroom_context_messages: int
     chatroom_context_ttl_seconds: int
     chatroom_max_message_chars: int
-    owner_ids: frozenset[int]
+    bot_owner_id: int | None
     log_level: str
 
     @classmethod
@@ -155,6 +153,6 @@ class Settings:
             chatroom_context_messages=_int("CHATROOM_CONTEXT_MESSAGES", 8, 1, 20),
             chatroom_context_ttl_seconds=_int("CHATROOM_CONTEXT_TTL_SECONDS", 120, 1, 3600),
             chatroom_max_message_chars=_int("CHATROOM_MAX_MESSAGE_CHARS", 600, 50, 4000),
-            owner_ids=_ids("OWNER_IDS"),
+            bot_owner_id=_optional_id("BOT_OWNER_ID"),
             log_level=log_level,
         )

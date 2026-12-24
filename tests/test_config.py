@@ -13,7 +13,7 @@ ENV_NAMES = (
     "CHATROOM_GLOBAL_COOLDOWN_SECONDS", "CHATROOM_USER_COOLDOWN_SECONDS",
     "CHATROOM_MAX_CHECKS_PER_HOUR", "CHATROOM_MAX_CHECKS_PER_DAY",
     "CHATROOM_CONTEXT_MESSAGES", "CHATROOM_CONTEXT_TTL_SECONDS",
-    "CHATROOM_MAX_MESSAGE_CHARS", "OWNER_IDS", "LOG_LEVEL",
+    "CHATROOM_MAX_MESSAGE_CHARS", "BOT_OWNER_ID", "LOG_LEVEL",
 )
 
 
@@ -37,6 +37,7 @@ def test_defaults_include_chatroom_settings(clean_environment):
     assert settings.chatroom_context_ttl_seconds == 120
     assert settings.chatroom_max_message_chars == 600
     assert settings.allow_api_calls is False
+    assert settings.bot_owner_id is None
 
 
 @pytest.mark.parametrize("value", ["not-a-number", "nan", "inf", "-inf", "-0.1", "0.0201"])
@@ -111,3 +112,16 @@ def test_discord_token_is_required(clean_environment, monkeypatch):
     monkeypatch.delenv("DISCORD_TOKEN")
     with pytest.raises(ConfigurationError):
         Settings.from_env()
+
+
+
+@pytest.mark.parametrize("value", ["not-a-number", "1,2", "-1", "0", str(2**64)])
+def test_invalid_bot_owner_id_is_rejected(clean_environment, monkeypatch, value):
+    monkeypatch.setenv("BOT_OWNER_ID", value)
+    with pytest.raises(ConfigurationError):
+        Settings.from_env()
+
+
+def test_single_bot_owner_id_is_loaded(clean_environment, monkeypatch):
+    monkeypatch.setenv("BOT_OWNER_ID", "123456789012345678")
+    assert Settings.from_env().bot_owner_id == 123456789012345678

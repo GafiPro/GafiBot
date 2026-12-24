@@ -1,10 +1,10 @@
 # GafiBot
 
-GafiBot is a conversational AI assistant for Discord. Mention the bot or reply to one of its messages to chat. It also provides slash commands, per-user conversation context, server controls, quotas and safety filters.
+GafiBot is a conversational AI assistant for Discord. The owner must explicitly select the only channel allowed to send user prompts to Gemini; without a channel configured, direct AI requests are blocked. In that channel, mention the bot or reply to one of its messages to chat.
 
 ## Current implementation
 
-- Responds to direct mentions and replies to its own messages.
+- Responds to direct mentions and replies to its own messages only in the explicitly selected AI channel.
 - Optional, rare AI interjections in one administrator-selected channel per server, behind a local 0.7% random gate.
 - Uses Google's official Google Gen AI Python SDK and the Gemini Interactions API.
 - Keeps conversation context locally in SQLite, separated by server, channel and user.
@@ -12,7 +12,8 @@ GafiBot is a conversational AI assistant for Discord. Mention the bot or reply t
 - Supports PT-PT by default for Portuguese messages and can be configured for English.
 - Includes slash commands for asking, explaining, translating, summarising, brainstorming, quizzes, coding help, rewriting and simple random utilities.
 - Supports personal language and personality preferences.
-- Provides server controls for enabling/disabling AI and restricting it to one channel.
+- Requires the one configured bot owner to select the only channel allowed to send user prompts to Gemini; without a configured channel, AI requests fail closed.
+- Restricts every administrative slash command to the single Discord user ID in `BOT_OWNER_ID`; Discord server administrators are not automatically allowed.
 - Includes per-user, per-server and rolling 30-day request limits.
 - Has input checks, strict provider safety thresholds, output checks and mention neutralisation.
 - Expires conversation context and periodically deletes expired records.
@@ -74,7 +75,7 @@ Install the project:
 python -m pip install -e ".[dev]"
 ~~~
 
-Copy **.env.example** to **.env** and fill in the required values. Never commit the real .env file.
+Copy **.env.example** to **.env** and fill in the required values. Set **BOT_OWNER_ID** to your own numeric Discord user ID; this is the only account allowed to use administrative commands. Never commit the real .env file. The `.env` file is ignored by Git.
 
 ~~~bash
 python -m gafibot.main
@@ -108,7 +109,7 @@ python -m gafibot.main
 | CHATROOM_CONTEXT_MESSAGES | Maximum recent eligible chatroom messages held in RAM | 8 |
 | CHATROOM_CONTEXT_TTL_SECONDS | Maximum age of chatroom context in RAM | 120 |
 | CHATROOM_MAX_MESSAGE_CHARS | Maximum characters accepted from one chatroom message | 600 |
-| OWNER_IDS | Optional comma-separated Discord user IDs for owner diagnostics | Empty |
+| BOT_OWNER_ID | The one Discord user ID allowed to execute all admin commands | Empty (admin commands locked) |
 | LOG_LEVEL | Logging verbosity | INFO |
 
 ### Cost and quota safety
@@ -182,17 +183,17 @@ On Windows, use an equivalent persistent volume path supported by Docker Desktop
 
 ### Server administration
 
-These commands require Manage Server permission:
+Every command in this section is restricted to the single Discord user ID configured in **BOT_OWNER_ID**. This check is independent of Discord's server roles: a server administrator with a different ID is denied. If **BOT_OWNER_ID** is empty, nobody can use these commands.
 
 - **/ai_toggle** — enable or disable AI replies in the server.
-- **/ai_channel** — restrict AI replies to one text channel, or clear the restriction.
+- **/ai_channel** — select the only text channel allowed to send user messages to Gemini. Clearing the setting disables direct AI requests; it does not open all channels.
 - **/ai_usage** — show request counts for the server.
 - **/chatroom** — select the single channel where rare unsolicited interjections are allowed.
 - **/chatroom_off** — disable spontaneous interjections for the server.
 - **/chatroom_status** — inspect the chatroom settings and current availability.
 - **/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** — manage the server's manually approved GIF library.
 
-The **/owner_status** command is available only to IDs listed in **OWNER_IDS**.
+The **/owner_status** command uses the same single-owner restriction. To find your ID in Discord, enable Developer Mode, right-click your account and select **Copy User ID**.
 
 ## 8. Safety and privacy
 
@@ -200,7 +201,7 @@ The **/owner_status** command is available only to IDs listed in **OWNER_IDS**.
 
 The feature is off until a server administrator selects a channel with **/chatroom**. It only inspects regular messages in that one channel; other channels are ignored by the chatroom handler. The local random gate defaults to **0.7% per eligible message** and is checked before any AI call. Further server/user cooldowns and hourly/daily quotas apply. If the judge does not find a clearly safe, funny and relevant moment, it returns silence.
 
-Recent eligible messages are kept temporarily in RAM (8 messages / 120 seconds by default), not in the SQLite conversation table. After a successful random gate and quota checks, that short context may be sent to Gemini for the decision. For anti-spam limits, GafiBot stores only server ID, user ID and event timestamp in SQLite; these event records are purged after 48 hours and contain no message text. **/forget** deletes a user's ambient event records as well as their saved conversation data.
+Recent eligible messages are kept temporarily in RAM (8 messages / 120 seconds by default), not in the SQLite conversation table. The buffer is cleared when attachments, mentions, commands, URLs, sensitive content or direct bot interactions break conversational continuity. After a successful random gate and quota checks, that short context may be sent to Gemini for the decision. For anti-spam limits, GafiBot stores only server ID, user ID and event timestamp in SQLite; these event records are purged after 48 hours and contain no message text. **/forget** deletes a user's ambient event records as well as their saved conversation data.
 
 Administrators can add only manually approved direct HTTPS GIF URLs from the documented host allowlist. The model chooses a label; it cannot invent a URL or search the web for a GIF.
 

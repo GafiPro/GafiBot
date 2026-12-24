@@ -166,3 +166,33 @@ def test_forget_can_remove_a_user_from_the_ephemeral_buffer():
 
     remaining = interjector._buffers[(1, 2)]
     assert [line.user_id for line in remaining] == [11]
+
+
+
+@pytest.mark.asyncio
+async def test_noneligible_message_clears_previous_context_before_returning():
+    interjector = ChatroomInterjector(
+        settings(), FakeDatabase(), FakeChatService("NO_REPLY"), roll=lambda: 0.0
+    )
+    interjector._recent_context(1, 2, 10, "A normal previous message.")
+
+    result = await interjector.consider(1, 2, 11, "https://example.com")
+
+    assert result is None
+    assert (1, 2) not in interjector._buffers
+
+
+@pytest.mark.asyncio
+async def test_disabled_chatroom_clears_previous_context():
+    interjector = ChatroomInterjector(
+        settings(allow_api_calls=False),
+        FakeDatabase(),
+        FakeChatService("NO_REPLY"),
+        roll=lambda: 0.0,
+    )
+    interjector._recent_context(1, 2, 10, "A normal previous message.")
+
+    result = await interjector.consider(1, 2, 11, "Another normal message")
+
+    assert result is None
+    assert (1, 2) not in interjector._buffers

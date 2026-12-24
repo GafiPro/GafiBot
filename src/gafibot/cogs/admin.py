@@ -8,9 +8,17 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from gafibot.security.permissions import is_bot_owner
 from gafibot.services.chatroom import LABEL_PATTERN, validate_gif_url
 
 logger = logging.getLogger(__name__)
+
+
+async def _is_configured_bot_owner(interaction: discord.Interaction) -> bool:
+    """Only the account in BOT_OWNER_ID may run administrator commands."""
+    settings = getattr(interaction.client, "settings", None)
+    owner_id = getattr(settings, "bot_owner_id", None)
+    return is_bot_owner(interaction.user.id, owner_id)
 
 
 class AdminCog(commands.Cog):
@@ -18,8 +26,7 @@ class AdminCog(commands.Cog):
         self.bot = bot
 
     @app_commands.command(name="ai_toggle", description="Ativa ou desativa as respostas de IA neste servidor.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def ai_toggle(self, interaction: discord.Interaction, enabled: bool) -> None:
         if interaction.guild_id is None:
             await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
@@ -36,8 +43,7 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="ai_channel", description="Define o canal onde o GafiBot responde a perguntas diretas.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def ai_channel(
         self,
         interaction: discord.Interaction,
@@ -62,8 +68,7 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="chatroom", description="Escolhe o canal da participação espontânea e rara do GafiBot.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def chatroom(
         self,
         interaction: discord.Interaction,
@@ -83,8 +88,7 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="chatroom_off", description="Desliga a participação espontânea do GafiBot.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def chatroom_off(self, interaction: discord.Interaction) -> None:
         if interaction.guild_id is None:
             await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
@@ -99,8 +103,7 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="chatroom_status", description="Mostra a configuração da participação espontânea.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def chatroom_status(self, interaction: discord.Interaction) -> None:
         if interaction.guild_id is None:
             await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
@@ -177,8 +180,7 @@ class AdminCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="chatroom_gif_add", description="Adiciona um GIF aprovado à biblioteca da chatroom.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     @app_commands.describe(
         label="Nome curto que a IA pode selecionar (ex.: shocked)",
         url="URL HTTPS direta de um ficheiro GIF aprovado",
@@ -220,8 +222,7 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="chatroom_gif_remove", description="Remove um GIF da biblioteca da chatroom.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def chatroom_gif_remove(
         self, interaction: discord.Interaction, label: str
     ) -> None:
@@ -235,8 +236,7 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="chatroom_gif_list", description="Lista os GIFs aprovados para a chatroom.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def chatroom_gif_list(self, interaction: discord.Interaction) -> None:
         if interaction.guild_id is None:
             await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
@@ -252,8 +252,7 @@ class AdminCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="ai_usage", description="Mostra a utilização aproximada de IA neste servidor.")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(_is_configured_bot_owner)
     async def ai_usage(self, interaction: discord.Interaction) -> None:
         if interaction.guild_id is None:
             await interaction.response.send_message("Este comando só funciona num servidor.", ephemeral=True)
@@ -278,10 +277,8 @@ class AdminCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="owner_status", description="Mostra diagnósticos globais ao proprietário do bot.")
+    @app_commands.check(_is_configured_bot_owner)
     async def owner_status(self, interaction: discord.Interaction) -> None:
-        if interaction.user.id not in self.bot.settings.owner_ids:
-            await interaction.response.send_message("Não tens permissão para usar este comando.", ephemeral=True)
-            return
         embed = discord.Embed(title="GafiBot — Diagnóstico global", colour=discord.Colour.blurple())
         embed.add_field(name="Servidores", value=str(len(self.bot.guilds)), inline=True)
         embed.add_field(name="Latência Discord", value=f"{self.bot.latency * 1000:.0f} ms", inline=True)
@@ -293,8 +290,8 @@ class AdminCog(commands.Cog):
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
     ) -> None:
-        if isinstance(error, app_commands.MissingPermissions):
-            message = "Precisas da permissão **Gerir Servidor** para usar este comando."
+        if isinstance(error, app_commands.CheckFailure):
+            message = "Este comando é exclusivo da conta configurada em BOT_OWNER_ID."
         else:
             logger.warning("Admin command failed (%s).", type(error).__name__)
             message = "Não foi possível concluir o comando."

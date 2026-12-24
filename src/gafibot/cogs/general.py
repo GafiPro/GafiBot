@@ -10,6 +10,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from gafibot.services.chat import ChatError
+from gafibot.security.routing import is_ai_channel_allowed
 from gafibot.utils.formatting import split_discord_message
 
 logger = logging.getLogger(__name__)
@@ -29,21 +30,30 @@ class GeneralCog(commands.Cog):
             )
             return
 
-        if interaction.guild_id is not None:
-            enabled = await self.bot.database.is_guild_enabled(interaction.guild_id)
-            if not enabled:
-                await interaction.response.send_message(
-                    "As respostas de IA estão desativadas neste servidor.",
-                    ephemeral=True,
-                )
-                return
-            allowed_channel = await self.bot.database.get_guild_channel(interaction.guild_id)
-            if allowed_channel is not None and allowed_channel != interaction.channel_id:
-                await interaction.response.send_message(
-                    "O GafiBot está configurado para responder noutro canal.",
-                    ephemeral=True,
-                )
-                return
+        if interaction.guild_id is None:
+            await interaction.response.send_message(
+                "Os comandos de IA só funcionam num servidor e no canal configurado pelo proprietário.",
+                ephemeral=True,
+            )
+            return
+
+        enabled = await self.bot.database.is_guild_enabled(interaction.guild_id)
+        if not enabled:
+            await interaction.response.send_message(
+                "As respostas de IA estão desativadas neste servidor.",
+                ephemeral=True,
+            )
+            return
+
+        allowed_channel = await self.bot.database.get_guild_channel(interaction.guild_id)
+        if not is_ai_channel_allowed(allowed_channel, interaction.channel_id):
+            message = (
+                "Ainda não existe um canal de IA configurado. O proprietário deve usar /ai_channel."
+                if allowed_channel is None
+                else "O GafiBot só pode enviar mensagens ao Gemini no canal configurado pelo proprietário."
+            )
+            await interaction.response.send_message(message, ephemeral=True)
+            return
 
         await interaction.response.defer(thinking=True)
         try:
@@ -69,7 +79,7 @@ class GeneralCog(commands.Cog):
     async def help_command(self, interaction: discord.Interaction) -> None:
         embed = discord.Embed(
             title="GafiBot — Ajuda",
-            description="Fala comigo mencionando-me ou responde diretamente a uma das minhas mensagens.",
+            description="Fala comigo no canal de IA escolhido pelo proprietário, mencionando-me ou respondendo a uma das minhas mensagens.",
             colour=discord.Colour.blurple(),
         )
         embed.add_field(

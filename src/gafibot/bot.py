@@ -14,6 +14,7 @@ from gafibot.config import Settings
 from gafibot.database import Database
 from gafibot.services.chat import ChatError, ChatService
 from gafibot.services.chatroom import ChatroomInterjector
+from gafibot.security.routing import is_ai_channel_allowed
 from gafibot.utils.formatting import split_discord_message
 
 logger = logging.getLogger(__name__)
@@ -78,21 +79,25 @@ class GafiBot(commands.Bot):
 
     async def _handle_chatroom_message(self, message: discord.Message) -> None:
         """Check only the configured channel; all other server messages are ignored here."""
-        if (
-            self.chatroom_interjector is None
-            or message.guild is None
-            or message.type is not discord.MessageType.default
-            or message.attachments
-            or message.mentions
-            or message.role_mentions
-            or message.mention_everyone
-        ):
+        if self.chatroom_interjector is None or message.guild is None:
             return
 
         channel_id = await self.database.get_chatroom_channel(message.guild.id)
         if channel_id is None or channel_id != message.channel.id:
             return
+
+        if (
+            message.type is not discord.MessageType.default
+            or message.attachments
+            or message.mentions
+            or message.role_mentions
+            or message.mention_everyone
+        ):
+            self.chatroom_interjector.clear_channel(message.guild.id, message.channel.id)
+            return
+
         if not await self.database.is_guild_enabled(message.guild.id):
+            self.chatroom_interjector.clear_channel(message.guild.id, message.channel.id)
             return
 
         decision = await self.chatroom_interjector.consider(
@@ -146,9 +151,12 @@ class GafiBot(commands.Bot):
             )
 
         if mentioned or replied_to_bot:
+            if self.chatroom_interjector is not None:
+                self.chatroom_interjector.clear_channel(message.guild.id, message.channel.id)
+
             guild_enabled = await self.database.is_guild_enabled(message.guild.id)
             allowed_channel = await self.database.get_guild_channel(message.guild.id)
-            channel_allowed = allowed_channel is None or allowed_channel == message.channel.id
+            channel_allowed = is_ai_channel_allowed(allowed_channel, message.channel.id)
 
             if guild_enabled and channel_allowed:
                 if self.chat_service is None:
@@ -200,9 +208,16 @@ class GafiBot(commands.Bot):
                         logger.warning("Discord could not send a reply (%s).", type(exc).__name__)
                     except Exception:
                         logger.exception("Unexpected error while handling a chat message.")
+            elif guild_enabled and allowed_channel is None:
+                await message.reply(
+                    "A IA está bloqueada neste servidor até o proprietário configurar um canal "
+                    "com /ai_channel. Não envio mensagens de outros canais para o Gemini.",
+                    mention_author=False,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
 
         # The ambient feature is deliberately separate from direct mentions/replies.
-        elif message.type is discord.MessageType.default:
+        elif self.chatroom_interjector is not None:
             try:
                 await self._handle_chatroom_message(message)
             except Exception:

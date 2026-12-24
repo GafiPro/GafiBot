@@ -136,7 +136,8 @@ class ChatroomInterjector:
             else:
                 self._buffers.pop(key, None)
 
-    def _clear_channel(self, guild_id: int, channel_id: int) -> None:
+    def clear_channel(self, guild_id: int, channel_id: int) -> None:
+        """Discard temporary context when a channel event breaks conversational continuity."""
         self._buffers.pop((guild_id, channel_id), None)
 
     def _recent_context(
@@ -172,6 +173,7 @@ class ChatroomInterjector:
             or not self.settings.allow_api_calls
             or self.settings.chatroom_reply_chance <= 0
         ):
+            self.clear_channel(guild_id, channel_id)
             return None
 
         text = content.strip()
@@ -181,11 +183,12 @@ class ChatroomInterjector:
             or COMMAND_PATTERN.match(text)
             or URL_PATTERN.search(text)
         ):
+            self.clear_channel(guild_id, channel_id)
             return None
 
         moderation = moderate_input(text, self.settings.chatroom_max_message_chars)
         if not moderation.allowed or any(pattern.search(text) for pattern in SERIOUS_CONTEXT_PATTERNS):
-            self._clear_channel(guild_id, channel_id)
+            self.clear_channel(guild_id, channel_id)
             return None
 
         context = self._recent_context(guild_id, channel_id, user_id, text)
