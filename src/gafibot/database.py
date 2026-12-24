@@ -100,6 +100,11 @@ class Database:
                 created_at REAL NOT NULL,
                 PRIMARY KEY(guild_id, label)
             );
+
+            CREATE TABLE IF NOT EXISTS bot_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL
+            );
             """
         )
         # Upgrade databases created by earlier GafiBot versions.
@@ -301,6 +306,34 @@ class Database:
                 """,
                 (str(guild_id), str(channel_id) if channel_id is not None else None),
             )
+            await self._conn().commit()
+
+    async def get_logs_channel(self) -> int | None:
+        """Return the globally configured Discord error-log channel."""
+        async with self._lock:
+            cursor = await self._conn().execute(
+                "SELECT setting_value FROM bot_settings WHERE setting_key='logs_channel_id'"
+            )
+            row = await cursor.fetchone()
+            await cursor.close()
+        return int(row["setting_value"]) if row else None
+
+    async def set_logs_channel(self, channel_id: int | None) -> None:
+        """Set or disable the global Discord error-log channel."""
+        async with self._lock:
+            if channel_id is None:
+                await self._conn().execute(
+                    "DELETE FROM bot_settings WHERE setting_key='logs_channel_id'"
+                )
+            else:
+                await self._conn().execute(
+                    """
+                    INSERT INTO bot_settings(setting_key, setting_value)
+                    VALUES('logs_channel_id', ?)
+                    ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value
+                    """,
+                    (str(channel_id),),
+                )
             await self._conn().commit()
 
     async def get_chatroom_channel(self, guild_id: int) -> int | None:
