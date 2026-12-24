@@ -26,7 +26,7 @@ class DataCipher:
         try:
             self._fernet = Fernet(key.encode("ascii"))
         except (AttributeError, UnicodeEncodeError, ValueError) as exc:
-            raise ValueError("The stored database encryption key is invalid.") from exc
+            raise ValueError("DATABASE_ENCRYPTION_KEY must be a valid Fernet key.") from exc
 
     def encrypt(self, value: str) -> str:
         token = self._fernet.encrypt(value.encode("utf-8")).decode("ascii")
