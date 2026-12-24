@@ -1,32 +1,33 @@
 import pytest
+
 from gafibot.config import ConfigurationError, Settings
+from gafibot.security.crypto import DataCipher
 from gafibot.services.chatroom import ChatroomInterjector
 
 
 ENV_NAMES = (
-    "DISCORD_TOKEN", "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODELS",
-    "AI_ENABLED", "ALLOW_API_CALLS", "DATABASE_PATH", "MAX_INPUT_CHARS",
-    "MAX_OUTPUT_TOKENS", "MAX_CONTEXT_MESSAGES", "CONTEXT_TTL_HOURS",
-    "USER_COOLDOWN_SECONDS", "MAX_USER_REQUESTS_PER_DAY",
-    "MAX_GUILD_REQUESTS_PER_DAY", "MAX_MONTHLY_REQUESTS",
-    "MAX_CONCURRENT_REQUESTS", "CHATROOM_REPLY_CHANCE",
-    "CHATROOM_GLOBAL_COOLDOWN_SECONDS", "CHATROOM_USER_COOLDOWN_SECONDS",
-    "CHATROOM_MAX_CHECKS_PER_HOUR", "CHATROOM_MAX_CHECKS_PER_DAY",
-    "CHATROOM_CONTEXT_MESSAGES", "CHATROOM_CONTEXT_TTL_SECONDS",
-    "CHATROOM_MAX_MESSAGE_CHARS", "BOT_OWNER_ID", "LOG_LEVEL", "DATABASE_ENCRYPTION_KEY",
+    "BOT_TOKEN", "DISCORD_TOKEN", "GEMINI_API_KEY", "GEMINI_MODEL",
+    "GEMINI_FALLBACK_MODELS", "AI_ENABLED", "ALLOW_API_CALLS", "DATABASE_PATH",
+    "MAX_INPUT_CHARS", "MAX_OUTPUT_TOKENS", "MAX_CONTEXT_MESSAGES",
+    "CONTEXT_TTL_HOURS", "USER_COOLDOWN_SECONDS", "MAX_USER_REQUESTS_PER_DAY",
+    "MAX_GUILD_REQUESTS_PER_DAY", "MAX_MONTHLY_REQUESTS", "MAX_CONCURRENT_REQUESTS",
+    "CHATROOM_REPLY_CHANCE", "CHATROOM_GLOBAL_COOLDOWN_SECONDS",
+    "CHATROOM_USER_COOLDOWN_SECONDS", "CHATROOM_MAX_CHECKS_PER_HOUR",
+    "CHATROOM_MAX_CHECKS_PER_DAY", "CHATROOM_CONTEXT_MESSAGES",
+    "CHATROOM_CONTEXT_TTL_SECONDS", "CHATROOM_MAX_MESSAGE_CHARS", "LOG_LEVEL",
 )
 
 
 @pytest.fixture
-def clean_environment(monkeypatch):
+def clean_environment(monkeypatch, tmp_path):
     for name in ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("DISCORD_TOKEN", "test-token")
-    monkeypatch.setenv("DATABASE_ENCRYPTION_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
+    monkeypatch.setenv("BOT_TOKEN", "test-token")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "data" / "gafibot.sqlite3"))
     monkeypatch.setattr("gafibot.config.load_dotenv", lambda **kwargs: None)
 
 
-def test_defaults_include_chatroom_settings(clean_environment):
+def test_defaults_include_chatroom_settings_and_automatic_encryption_key(clean_environment):
     settings = Settings.from_env()
 
     assert settings.chatroom_reply_chance == pytest.approx(0.007)
@@ -38,7 +39,10 @@ def test_defaults_include_chatroom_settings(clean_environment):
     assert settings.chatroom_context_ttl_seconds == 120
     assert settings.chatroom_max_message_chars == 600
     assert settings.allow_api_calls is False
-    assert settings.bot_owner_id is None
+
+    key_path = settings.database_path.parent / ".gafibot-encryption-key"
+    assert key_path.is_file()
+    assert DataCipher(key_path.read_text(encoding="ascii").strip())
 
 
 @pytest.mark.parametrize("value", ["not-a-number", "nan", "inf", "-inf", "-0.1", "0.0201"])
@@ -89,7 +93,6 @@ async def test_chatroom_service_accepts_real_settings_and_reaches_probability_ga
             return "NO_REPLY"
 
     monkeypatch.setenv("AI_ENABLED", "true")
-    monkeypatch.setenv("ALLOW_API_CALLS", "true")
     monkeypatch.setenv("GEMINI_API_KEY", "not-used-by-this-test")
     settings = Settings.from_env()
     database = FakeDatabase()
@@ -103,39 +106,34 @@ async def test_chatroom_service_accepts_real_settings_and_reaches_probability_ga
     assert chat.calls == 0
 
 
+def test_gemini_key_automatically_enables_api_calls(clean_environment, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    settings = Settings.from_env()
+    assert settings.allow_api_calls is True
+
+
+def test_api_calls_can_be_disabled_explicitly(clean_environment, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("ALLOW_API_CALLS", "false")
+    assert Settings.from_env().allow_api_calls is False
+
+
 def test_api_calls_require_a_gemini_key(clean_environment, monkeypatch):
     monkeypatch.setenv("ALLOW_API_CALLS", "true")
     with pytest.raises(ConfigurationError):
         Settings.from_env()
 
 
+def test_bothosting_bot_token_is_accepted(clean_environment):
+    assert Settings.from_env().discord_token == "test-token"
+
+
+def test_discord_token_alias_is_supported_and_takes_precedence(clean_environment, monkeypatch):
+    monkeypatch.setenv("DISCORD_TOKEN", "local-discord-token")
+    assert Settings.from_env().discord_token == "local-discord-token"
+
+
 def test_discord_token_is_required(clean_environment, monkeypatch):
-    monkeypatch.delenv("DISCORD_TOKEN")
-    with pytest.raises(ConfigurationError):
-        Settings.from_env()
-
-
-
-@pytest.mark.parametrize("value", ["not-a-number", "1,2", "-1", "0", str(2**64)])
-def test_invalid_bot_owner_id_is_rejected(clean_environment, monkeypatch, value):
-    monkeypatch.setenv("BOT_OWNER_ID", value)
-    with pytest.raises(ConfigurationError):
-        Settings.from_env()
-
-
-def test_single_bot_owner_id_is_loaded(clean_environment, monkeypatch):
-    monkeypatch.setenv("BOT_OWNER_ID", "123456789012345678")
-    assert Settings.from_env().bot_owner_id == 123456789012345678
-
-
-def test_database_encryption_key_is_required(monkeypatch, clean_environment):
-    monkeypatch.delenv("DATABASE_ENCRYPTION_KEY")
-    with pytest.raises(ConfigurationError, match="DATABASE_ENCRYPTION_KEY is required"):
-        Settings.from_env()
-
-
-@pytest.mark.parametrize("value", ["not-a-key", "short", ""])
-def test_invalid_database_encryption_key_is_rejected(monkeypatch, clean_environment, value):
-    monkeypatch.setenv("DATABASE_ENCRYPTION_KEY", value)
-    with pytest.raises(ConfigurationError):
+    monkeypatch.delenv("BOT_TOKEN")
+    with pytest.raises(ConfigurationError, match="BOT_TOKEN"):
         Settings.from_env()
