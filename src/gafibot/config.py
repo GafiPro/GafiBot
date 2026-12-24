@@ -9,6 +9,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from gafibot.security.crypto import DataCipher
+
 
 class ConfigurationError(RuntimeError):
     """Raised when required configuration is missing or invalid."""
@@ -73,6 +75,7 @@ class Settings:
     ai_enabled: bool
     allow_api_calls: bool
     database_path: Path
+    database_encryption_key: str
     max_input_chars: int
     max_output_tokens: int
     max_context_messages: int
@@ -120,6 +123,18 @@ class Settings:
             raise ConfigurationError("GEMINI_MODEL cannot be empty.")
 
         database_path = Path(os.getenv("DATABASE_PATH", "data/gafibot.sqlite3")).expanduser()
+        database_encryption_key = os.getenv("DATABASE_ENCRYPTION_KEY", "").strip()
+        if not database_encryption_key:
+            raise ConfigurationError(
+                "DATABASE_ENCRYPTION_KEY is required. Generate a Fernet key and store it "
+                "in the private environment configuration."
+            )
+        try:
+            DataCipher(database_encryption_key)
+        except ValueError as exc:
+            raise ConfigurationError(
+                "DATABASE_ENCRYPTION_KEY must be a valid Fernet key."
+            ) from exc
         log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
         if log_level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
             raise ConfigurationError("LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR.")
@@ -132,6 +147,7 @@ class Settings:
             ai_enabled=ai_enabled,
             allow_api_calls=allow_api_calls,
             database_path=database_path,
+            database_encryption_key=database_encryption_key,
             max_input_chars=_int("MAX_INPUT_CHARS", 5000, 100, 20000),
             max_output_tokens=_int("MAX_OUTPUT_TOKENS", 700, 64, 4096),
             max_context_messages=_int("MAX_CONTEXT_MESSAGES", 10, 0, 30),
