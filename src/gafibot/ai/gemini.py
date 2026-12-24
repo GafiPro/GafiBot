@@ -12,6 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from google import genai
+from google.genai import types
 
 from gafibot.config import Settings
 from gafibot.security.moderation import SYSTEM_INSTRUCTION
@@ -41,7 +42,14 @@ class _TryNextModel(Exception):
 class GeminiProvider:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._client = genai.Client(api_key=settings.gemini_api_key)
+        # GafiBot owns the retry/fallback policy. Disable the SDK's own HTTP
+        # retries so one model attempt cannot silently multiply into many calls.
+        self._client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
         self._models = tuple(
             dict.fromkeys(
                 model.strip()
@@ -247,10 +255,15 @@ class GeminiProvider:
         self._refresh_daily_state()
         skipped = sorted(self._quota_exhausted | self._unavailable_models)
         skipped_text = ", ".join(skipped) if skipped else "none"
+        fallback_models = [
+            model for model in self._models if model != self._settings.gemini_model
+        ]
+        fallback_text = ", ".join(fallback_models) if fallback_models else "none"
         fallback_active = self._active_model != self._settings.gemini_model
         return (
             f"Preferred: {self._settings.gemini_model}\n"
             f"Active: {self._active_model}\n"
+            f"Configured fallbacks: {fallback_text}\n"
             f"Fallback active: {'yes' if fallback_active else 'no'}\n"
             f"Skipped until daily reset: {skipped_text}\n"
             "Daily reset: midnight Pacific Time"
@@ -364,6 +377,10 @@ class GeminiProvider:
                     generation_config=generation_config,
                 )
             except _TryNextModel:
+                logger.warning(
+                    "Gemini model %s failed after its retry budget; trying the next configured model.",
+                    model,
+                )
                 continue
 
             self._activate_model(model)
