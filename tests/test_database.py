@@ -272,3 +272,23 @@ async def test_encrypted_database_refuses_a_different_key(tmp_path: Path) -> Non
     with pytest.raises(DataCipherError, match="original key"):
         await wrong_key_database.connect()
     await wrong_key_database.close()
+
+
+@pytest.mark.asyncio
+async def test_global_logs_channel_can_be_set_persisted_and_disabled(tmp_path: Path) -> None:
+    path = tmp_path / "logs.sqlite3"
+    database = Database(path, 24, 10, TEST_KEY)
+    await database.connect()
+
+    assert await database.get_logs_channel() is None
+    await database.set_logs_channel(987654321)
+    assert await database.get_logs_channel() == 987654321
+    await database.close()
+
+    reopened = Database(path, 24, 10, TEST_KEY)
+    await reopened.connect()
+    assert await reopened.get_logs_channel() == 987654321
+
+    await reopened.set_logs_channel(None)
+    assert await reopened.get_logs_channel() is None
+    await reopened.close()
