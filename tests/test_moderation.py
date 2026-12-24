@@ -24,3 +24,11 @@ def test_empty_and_oversized_input_are_blocked() -> None:
 
 def test_empty_output_is_blocked() -> None:
     assert not moderate_output("   ").allowed
+
+
+
+def test_system_instruction_requires_english_only():
+    from gafibot.security.moderation import SYSTEM_INSTRUCTION
+
+    assert "Always answer in English" in SYSTEM_INSTRUCTION
+    assert "Never switch to another language" in SYSTEM_INSTRUCTION

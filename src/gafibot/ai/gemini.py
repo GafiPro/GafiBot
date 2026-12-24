@@ -47,7 +47,7 @@ class GeminiProvider:
         prompt: str,
         history: Sequence[dict[str, str]],
         personality: str = "default",
-        language: str = "auto",
+        language: str = "en",
     ) -> tuple[str, str]:
         context = "\n".join(
             f"{item['role']}: {item['content']}" for item in history[-10:]
@@ -66,10 +66,10 @@ class GeminiProvider:
             "concise": "Prefer concise answers without losing important information.",
             "teacher": "Explain patiently and clearly, using simple steps when helpful.",
         }.get(personality, "Be friendly, natural, helpful and lightly humorous when appropriate.")
-        language_text = {
-            "pt-PT": "Always answer in European Portuguese.",
-            "en": "Always answer in English.",
-        }.get(language, "Answer in the language used by the user. For Portuguese, use European Portuguese (PT-PT).")
+        language_text = (
+            "Always answer in English, regardless of the language used by the user. "
+            "Never switch to another language."
+        )
         system_instruction = f"{SYSTEM_INSTRUCTION}\n\nStyle: {personality_text}\nLanguage: {language_text}"
 
         models = [self._settings.gemini_model, *self._settings.gemini_fallback_models]
@@ -93,7 +93,7 @@ class GeminiProvider:
                 )
                 answer = (getattr(interaction, "output_text", None) or "").strip()
                 if not answer:
-                    raise AIProviderError("O modelo não devolveu uma resposta utilizável.")
+                    raise AIProviderError("The model did not return a usable response.")
                 if index:
                     logger.warning("Gemini fallback model used: %s", model)
                 return answer, model
@@ -109,8 +109,8 @@ class GeminiProvider:
                     break
 
         raise AIProviderError(
-            "Não foi possível obter uma resposta da IA. O serviço pode estar temporariamente "
-            "indisponível ou ter atingido a quota configurada."
+            "Could not get an AI response. The service may be temporarily "
+            "unavailable or may have reached its configured quota."
         ) from last_error
 
     async def judge_chatroom(
@@ -158,7 +158,7 @@ Otherwise output exactly one of:
 TEXT|<one short, original, natural interjection; max 180 characters>
 {gif_instruction}
 
-Output only that protocol. No Markdown, no explanation, no mentions, no links and no extra lines.
+All text interjections must be in English. Output only that protocol. No Markdown, no explanation, no mentions, no links and no extra lines.
 """.strip()
 
         user_input = (
@@ -202,7 +202,7 @@ Output only that protocol. No Markdown, no explanation, no mentions, no links an
                     break
 
         raise AIProviderError(
-            "O avaliador de conversa não está disponível neste momento."
+            "The chatroom judge is not available right now."
         ) from last_error
 
     async def close(self) -> None:

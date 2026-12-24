@@ -31,7 +31,7 @@ async def test_daily_usage_limit_is_enforced(tmp_path: Path) -> None:
     assert allowed and reason is None
     allowed, reason = await database.reserve_usage(1, 100, 1, 10, 10)
     assert not allowed
-    assert reason == "Atingiste o limite diário de pedidos."
+    assert reason == "You have reached the daily request limit."
     await database.close()
 
 
@@ -113,4 +113,55 @@ async def test_ambient_hourly_and_daily_caps_are_enforced(tmp_path: Path) -> Non
     assert await database.reserve_ambient_check(2, 10, 0, 0, 10, 1)
     assert not await database.reserve_ambient_check(2, 11, 0, 0, 10, 1)
 
+    await database.close()
+
+
+
+@pytest.mark.asyncio
+async def test_language_defaults_to_english_and_rejects_other_preferences(tmp_path: Path) -> None:
+    database = Database(tmp_path / "language.sqlite3", 24, 10)
+    await database.connect()
+
+    preferences = await database.get_user_preferences(1, 100)
+    assert preferences["language"] == "en"
+
+    with pytest.raises(ValueError, match="English is the only supported bot language"):
+        await database.set_user_preference(1, 100, "language", "pt-PT")
+
+    await database.set_user_preference(1, 100, "language", "en")
+    assert (await database.get_user_preferences(1, 100))["language"] == "en"
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_language_preferences_are_migrated_to_english(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-language.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """
+        CREATE TABLE user_settings (
+            guild_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            personality TEXT NOT NULL DEFAULT 'default',
+            language TEXT NOT NULL DEFAULT 'auto',
+            PRIMARY KEY(guild_id, user_id)
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO user_settings(guild_id, user_id, personality, language) VALUES('1', '100', 'default', 'pt-PT')"
+    )
+    connection.commit()
+    connection.close()
+
+    database = Database(path, 24, 10)
+    await database.connect()
+
+    assert (await database.get_user_preferences(1, 100))["language"] == "en"
+    cursor = await database._conn().execute(
+        "SELECT language FROM user_settings WHERE guild_id='1' AND user_id='100'"
+    )
+    row = await cursor.fetchone()
+    await cursor.close()
+    assert row["language"] == "en"
     await database.close()

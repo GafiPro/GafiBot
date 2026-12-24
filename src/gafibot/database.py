@@ -58,7 +58,7 @@ class Database:
                 guild_id TEXT NOT NULL,
                 user_id TEXT NOT NULL,
                 personality TEXT NOT NULL DEFAULT 'default',
-                language TEXT NOT NULL DEFAULT 'auto',
+                language TEXT NOT NULL DEFAULT 'en',
                 PRIMARY KEY(guild_id, user_id)
             );
 
@@ -100,6 +100,10 @@ class Database:
             await self._connection.execute(
                 "ALTER TABLE guild_settings ADD COLUMN chatroom_channel_id TEXT"
             )
+        # Migrate all legacy language preferences to the only supported language.
+        await self._connection.execute(
+            "UPDATE user_settings SET language='en' WHERE language <> 'en'"
+        )
         await self._connection.commit()
 
     def _conn(self) -> aiosqlite.Connection:
@@ -356,14 +360,16 @@ class Database:
             row = await cursor.fetchone()
             await cursor.close()
         if row is None:
-            return {"personality": "default", "language": "auto"}
-        return {"personality": row["personality"], "language": row["language"]}
+            return {"personality": "default", "language": "en"}
+        return {"personality": row["personality"], "language": "en"}
 
     async def set_user_preference(
         self, guild_id: int, user_id: int, name: str, value: str
     ) -> None:
         if name not in {"personality", "language"}:
             raise ValueError("Unsupported user preference.")
+        if name == "language" and value != "en":
+            raise ValueError("English is the only supported bot language.")
         async with self._lock:
             await self._conn().execute(
                 f"""
@@ -408,7 +414,7 @@ class Database:
             await cursor.close()
             if not exists and count >= maximum:
                 await conn.rollback()
-                return False, f"A biblioteca tem o limite de {maximum} GIFs."
+                return False, f"The GIF library limit is {maximum} items."
             await conn.execute(
                 """
                 INSERT INTO chatroom_gifs(guild_id, label, url, created_at)
@@ -476,11 +482,11 @@ class Database:
 
             reason: str | None = None
             if user_count >= max_user_daily:
-                reason = "Atingiste o limite diário de pedidos."
+                reason = "You have reached the daily request limit."
             elif guild_count >= max_guild_daily:
-                reason = "O servidor atingiu o limite diário de pedidos."
+                reason = "This server has reached its daily request limit."
             elif monthly_count >= max_monthly:
-                reason = "O limite mensal de utilização do bot foi atingido."
+                reason = "The bot's monthly usage limit has been reached."
 
             if reason:
                 await conn.rollback()

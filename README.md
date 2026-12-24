@@ -9,9 +9,9 @@ GafiBot is a conversational AI assistant for Discord. The owner must explicitly 
 - Uses Google's official Google Gen AI Python SDK and the Gemini Interactions API.
 - Keeps conversation context locally in SQLite, separated by server, channel and user.
 - Sends Gemini interactions with server-side interaction storage disabled.
-- Supports PT-PT by default for Portuguese messages and can be configured for English.
+- English is the only supported response language, regardless of the user's input language.
 - Includes slash commands for asking, explaining, translating, summarising, brainstorming, quizzes, coding help, rewriting and simple random utilities.
-- Supports personal language and personality preferences.
+- Supports personal personality preferences; language selection is fixed to English.
 - Requires the one configured bot owner to select the only channel allowed to send user prompts to Gemini; without a configured channel, AI requests fail closed.
 - Restricts every administrative slash command to the single Discord user ID in `BOT_OWNER_ID`; Discord server administrators are not automatically allowed.
 - Includes per-user, per-server and rolling 30-day request limits.
@@ -162,12 +162,12 @@ On Windows, use an equivalent persistent volume path supported by Docker Desktop
 - **/privacy** — explain data handling.
 - **/status** — show basic service configuration.
 - **/personality** — choose a response style.
-- **/language** — choose automatic, PT-PT or English.
+- **/language** — confirm that English is the only supported response language.
 
 ### AI utilities
 
 - **/explain**
-- **/translate**
+- **/translate** — translate text into English only.
 - **/summarize**
 - **/brainstorm**
 - **/quiz**
@@ -217,7 +217,7 @@ GafiBot applies several layers:
 
 Automated moderation is not perfect and should not be treated as a substitute for human moderation or Discord's own safety tools. Do not use the bot to process highly sensitive personal information.
 
-The privacy command describes the current implementation; update it if the data model or retention settings change.
+The privacy command describes the current implementation; update it if the data model or retention settings change. All bot-generated messages, commands, safety notices and spontaneous chatroom text are in English. Existing saved language preferences are migrated to English when the bot starts.
 
 ## 9. Backups and moving hosts
 
@@ -257,6 +257,7 @@ GitHub Actions runs linting, tests and third-party dependency auditing on pushes
 - Request counters are protective request limits, not provider billing telemetry or a dollar-denominated budget.
 - There is no web dashboard, image understanding, stored feedback system or automated moderation queue yet.
 - Local moderation checks are intentionally limited; the provider's safety filters are an additional layer, not a guarantee of perfect classification.
+- English is the only supported response language. The /translate utility always translates into English; there are no other language settings.
 - The initial deployment uses SQLite and is intended for a single bot process. For multiple replicas, migrate to a shared database and distributed rate limiting first.
 - Tests use local fakes and do not prove that a real Discord token, Gemini API key, selected model or particular host configuration works.
 

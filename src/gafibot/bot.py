@@ -165,9 +165,9 @@ class GafiBot(commands.Bot):
             if guild_enabled and channel_allowed:
                 if self.chat_service is None:
                     response = (
-                        "Ainda não estou configurado para usar a IA. "
-                        "O administrador tem de adicionar a chave Gemini como Secret no alojamento "
-                        "e rever a configuração de utilização."
+                        "I am not configured to use AI yet. "
+                        "The bot owner must add the Gemini key as a hosting Secret "
+                        "and review the usage configuration."
                     )
                     await message.reply(
                         response,
@@ -179,7 +179,7 @@ class GafiBot(commands.Bot):
                     if not prompt and replied_to_bot:
                         prompt = "Continua a conversa tendo em conta a minha resposta anterior."
                     if not prompt:
-                        prompt = "Olá! Em que posso ajudar?"
+                        prompt = "Hello! How can I help?"
 
                     try:
                         async with message.channel.typing():
@@ -214,8 +214,8 @@ class GafiBot(commands.Bot):
                         logger.exception("Unexpected error while handling a chat message.")
             elif guild_enabled and allowed_channel is None:
                 await message.reply(
-                    "A IA está bloqueada neste servidor até o proprietário configurar um canal "
-                    "com /ai_channel. Não envio mensagens de outros canais para o Gemini.",
+                    "AI is blocked on this server until the owner configures a channel "
+                    "with /ai_channel. I do not send messages from other channels to Gemini.",
                     mention_author=False,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )

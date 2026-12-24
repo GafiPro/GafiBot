@@ -12,7 +12,7 @@ class AIProvider(Protocol):
         prompt: str,
         history: Sequence[dict[str, str]],
         personality: str = "default",
-        language: str = "auto",
+        language: str = "en",
     ) -> tuple[str, str]:
         """Return generated text and the model identifier used."""
 

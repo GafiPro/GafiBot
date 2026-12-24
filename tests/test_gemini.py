@@ -57,7 +57,7 @@ async def test_generate_uses_stateless_request_timeout_and_safety(monkeypatch):
     monkeypatch.setattr("gafibot.ai.gemini.genai.Client", lambda **kwargs: client)
 
     provider = GeminiProvider(make_settings())
-    answer, model = await provider.generate("Hello", [])
+    answer, model = await provider.generate("Hello", [], language="pt-PT")
 
     assert answer == "A tested response"
     assert model == "gemini-4-hydrogen"
@@ -65,6 +65,8 @@ async def test_generate_uses_stateless_request_timeout_and_safety(monkeypatch):
     assert request["store"] is False
     assert request["timeout"] == 30.0
     assert request["safety_settings"] == SAFETY_SETTINGS
+    assert "Always answer in English" in request["system_instruction"]
+    assert "Portuguese" not in request["system_instruction"]
 
     await provider.close()
     assert client.closed
@@ -107,3 +109,18 @@ async def test_generate_returns_safe_error_without_leaking_provider_exception(mo
         await provider.generate("Hello", [])
 
     assert "private-key-detail" not in str(error.value)
+
+
+
+@pytest.mark.asyncio
+async def test_chatroom_judge_requires_english_interjections(monkeypatch):
+    interactions = FakeInteractions(["TEXT|That is a very suspicious sandwich."])
+    client = FakeClient(interactions)
+    monkeypatch.setattr("gafibot.ai.gemini.genai.Client", lambda **kwargs: client)
+
+    provider = GeminiProvider(make_settings())
+    answer = await provider.judge_chatroom(["A normal message."], [])
+
+    assert answer == "TEXT|That is a very suspicious sandwich."
+    assert "All text interjections must be in English." in interactions.calls[0]["system_instruction"]
+    assert "Always answer in English" in interactions.calls[0]["system_instruction"]

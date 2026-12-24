@@ -24,7 +24,7 @@ class GeneralCog(commands.Cog):
         service = getattr(self.bot, "chat_service", None)
         if service is None:
             await interaction.response.send_message(
-                "A integração de IA ainda não está configurada.",
+                "The AI integration is not configured yet.",
                 ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
@@ -32,7 +32,7 @@ class GeneralCog(commands.Cog):
 
         if interaction.guild_id is None:
             await interaction.response.send_message(
-                "Os comandos de IA só funcionam num servidor e no canal configurado pelo proprietário.",
+                "AI commands only work in a server and in the channel configured by the bot owner.",
                 ephemeral=True,
             )
             return
@@ -40,7 +40,7 @@ class GeneralCog(commands.Cog):
         enabled = await self.bot.database.is_guild_enabled(interaction.guild_id)
         if not enabled:
             await interaction.response.send_message(
-                "As respostas de IA estão desativadas neste servidor.",
+                "AI replies are disabled in this server.",
                 ephemeral=True,
             )
             return
@@ -48,9 +48,9 @@ class GeneralCog(commands.Cog):
         allowed_channel = await self.bot.database.get_guild_channel(interaction.guild_id)
         if not is_ai_channel_allowed(allowed_channel, interaction.channel_id):
             message = (
-                "Ainda não existe um canal de IA configurado. O proprietário deve usar /ai_channel."
+                "No AI channel is configured yet. The bot owner must use /ai_channel."
                 if allowed_channel is None
-                else "O GafiBot só pode enviar mensagens ao Gemini no canal configurado pelo proprietário."
+                else "GafiBot can only send messages to Gemini in the channel configured by the bot owner."
             )
             await interaction.response.send_message(message, ephemeral=True)
             return
@@ -67,7 +67,7 @@ class GeneralCog(commands.Cog):
             answer = str(exc)
         except Exception:
             logger.exception("Unexpected error in an AI slash command.")
-            answer = "Ocorreu um erro inesperado. Tenta novamente mais tarde."
+            answer = "An unexpected error occurred. Please try again later."
 
         for chunk in split_discord_message(answer):
             await interaction.followup.send(
@@ -75,44 +75,44 @@ class GeneralCog(commands.Cog):
                 allowed_mentions=discord.AllowedMentions.none(),
             )
 
-    @app_commands.command(name="help", description="Mostra os comandos disponíveis do GafiBot.")
+    @app_commands.command(name="help", description="Show the available GafiBot commands.")
     async def help_command(self, interaction: discord.Interaction) -> None:
         embed = discord.Embed(
-            title="GafiBot — Ajuda",
-            description="Fala comigo no canal de IA escolhido pelo proprietário, mencionando-me ou respondendo a uma das minhas mensagens.",
+            title="GafiBot — Help",
+            description="Talk to me in the AI channel selected by the bot owner by mentioning me or replying to one of my messages.",
             colour=discord.Colour.blurple(),
         )
         embed.add_field(
-            name="Conversação",
-            value="**/ask** · Perguntar à IA\n**/reset** · Limpar a conversa atual\n"
-            "**/forget** · Apagar os teus dados guardados",
+            name="Chat",
+            value="**/ask** · Ask the AI\n**/reset** · Clear the current conversation\n"
+            "**/forget** · Delete your stored data",
             inline=False,
         )
         embed.add_field(
-            name="Ferramentas de IA",
-            value="**/explain** · Explicar um tema\n**/translate** · Traduzir texto\n"
-            "**/summarize** · Resumir texto\n**/brainstorm** · Gerar ideias\n"
-            "**/quiz** · Criar perguntas\n**/code** · Ajuda de programação\n**/rewrite** · Reescrever texto",
+            name="AI tools",
+            value="**/explain** · Explain a topic\n**/translate** · Translate text into English\n"
+            "**/summarize** · Summarise text\n**/brainstorm** · Generate ideas\n"
+            "**/quiz** · Create questions\n**/code** · Programming help\n**/rewrite** · Rewrite text",
             inline=False,
         )
         embed.add_field(
-            name="Preferências e diversão",
+            name="Preferences and fun",
             value="**/personality** · Alterar estilo\n**/language** · Definir idioma\n"
-            "**/privacy** · Ver informação de privacidade\n**/status** · Estado do bot\n"
-            "**/coinflip**, **/roll**, **/random** · Comandos rápidos\n"
-            "**/chatroom**, **/chatroom_off**, **/chatroom_status** · Participação espontânea\n"
-            "**/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** · GIFs aprovados",
+            "**/privacy** · View privacy information\n**/status** · Bot status\n"
+            "**/coinflip**, **/roll**, **/random** · Quick utilities\n"
+            "**/chatroom**, **/chatroom_off**, **/chatroom_status** · Spontaneous replies\n"
+            "**/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** · Approved GIFs",
             inline=False,
         )
-        embed.set_footer(text="GafiBot • Respostas de IA sujeitas a limites e filtros de segurança")
+        embed.set_footer(text="GafiBot • AI replies are subject to limits and safety filters")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="ask", description="Faz uma pergunta ao GafiBot.")
-    @app_commands.describe(question="A pergunta ou pedido que queres fazer.")
+    @app_commands.command(name="ask", description="Ask GafiBot a question.")
+    @app_commands.describe(question="The question or request you want to send.")
     async def ask(self, interaction: discord.Interaction, question: str) -> None:
         await self._generate(interaction, question)
 
-    @app_commands.command(name="reset", description="Limpa o contexto da conversa neste canal.")
+    @app_commands.command(name="reset", description="Clear the conversation context in this channel.")
     async def reset(self, interaction: discord.Interaction) -> None:
         await self.bot.database.clear_conversation(
             interaction.guild_id or 0,
@@ -120,45 +120,45 @@ class GeneralCog(commands.Cog):
             interaction.user.id,
         )
         await interaction.response.send_message(
-            "A conversa deste canal foi limpa.",
+            "The conversation in this channel has been cleared.",
             ephemeral=True,
         )
 
-    @app_commands.command(name="forget", description="Apaga o contexto e as preferências guardadas sobre ti.")
+    @app_commands.command(name="forget", description="Delete your stored context and preferences.")
     async def forget(self, interaction: discord.Interaction) -> None:
         await self.bot.database.forget_user(interaction.user.id)
         interjector = getattr(self.bot, "chatroom_interjector", None)
         if interjector is not None:
             interjector.clear_user_everywhere(interaction.user.id)
         await interaction.response.send_message(
-            "Os dados de conversa e as preferências guardadas para a tua conta foram apagados.",
+            "Your stored conversation data and preferences have been deleted.",
             ephemeral=True,
         )
 
-    @app_commands.command(name="privacy", description="Explica que dados o GafiBot guarda.")
+    @app_commands.command(name="privacy", description="Explain what data GafiBot stores.")
     async def privacy(self, interaction: discord.Interaction) -> None:
         hours = self.bot.settings.context_ttl_hours
         embed = discord.Embed(
-            title="Privacidade do GafiBot",
+            title="GafiBot Privacy",
             description=(
-                f"Guardo apenas o contexto das conversas em que me mencionas ou usas /ask. "
-                f"O contexto expira após {hours} hora(s), salvo limpeza antecipada."
+                f"I only store context from conversations where you mention me or use /ask. "
+                f"Context expires after {hours} hour(s), unless deleted earlier."
             ),
             colour=discord.Colour.blurple(),
         )
         embed.add_field(
-            name="O que é guardado",
-            value="Mensagens dirigidas ao bot, respostas e preferências básicas de utilização.",
+            name="What is stored",
+            value="Messages addressed to the bot, replies and basic usage preferences.",
             inline=False,
         )
         embed.add_field(
-            name="O que não é guardado",
-            value="Não arquivo todas as mensagens do servidor nem guardo chaves API na base de dados.",
+            name="What is not stored",
+            value="I do not archive all server messages or store API keys in the database.",
             inline=False,
         )
         embed.add_field(
-            name="Controlos",
-            value="Usa /reset para limpar o contexto deste canal ou /forget para apagar os teus dados.",
+            name="Controls",
+            value="Use /reset to clear this channel's context or /forget to delete your data.",
             inline=False,
         )
         chatroom_channel_id = (
@@ -167,75 +167,75 @@ class GeneralCog(commands.Cog):
             else None
         )
         if chatroom_channel_id is None:
-            chatroom_description = "A participação espontânea não está ativa neste servidor."
+            chatroom_description = "Spontaneous chatroom replies are not enabled in this server."
         else:
             chatroom_channel = self.bot.get_channel(chatroom_channel_id)
             channel_name = (
                 chatroom_channel.mention
                 if isinstance(chatroom_channel, discord.TextChannel)
-                else "um canal configurado"
+                else "a configured channel"
             )
             chatroom_description = (
-                f"Na chatroom {channel_name}, o bot mantém até "
-                f"{self.bot.settings.chatroom_context_messages} mensagens em memória por "
+                f"In chatroom {channel_name}, the bot keeps up to "
+                f"{self.bot.settings.chatroom_context_messages} messages in RAM for "
                 f"{self.bot.settings.chatroom_context_ttl_seconds} segundos. "
-                "Não as grava na base de dados. Só depois de um sorteio local de "
-                f"{self.bot.settings.chatroom_reply_chance * 100:.2f}% por mensagem elegível "
-                "e de passar os limites anti-spam é que o contexto recente pode ser enviado "
-                "ao Gemini para decidir entre uma interjeição ou silêncio."
+                "They are not stored in the database. Only after a local random check of "
+                f"{self.bot.settings.chatroom_reply_chance * 100:.2f}% per eligible message "
+                "and passing anti-spam limits can recent context be sent "
+                "to Gemini to decide between an interjection or silence."
             )
         embed.add_field(
-            name="Participação espontânea",
+            name="Spontaneous replies",
             value=chatroom_description,
             inline=False,
         )
         embed.add_field(
-            name="Registos anti-spam da chatroom",
+            name="Chatroom anti-spam records",
             value=(
-                "Para aplicar cooldowns e limites, guardo temporariamente o ID do servidor, "
-                "o ID do utilizador e a hora de cada avaliação, durante no máximo 48 horas. "
-                "Não guardo o texto das mensagens da chatroom na base de dados. "
-                "O comando /forget também apaga estes registos."
+                "To apply cooldowns and limits, I temporarily store the server ID, "
+                "the user ID and the time of each check, for no more than 48 hours. "
+                "I do not store chatroom message text in the database. "
+                "The /forget command also deletes these records."
             ),
             inline=False,
         )
         embed.add_field(
-            name="Fornecedor de IA",
+            name="AI provider",
             value=(
-                "As perguntas são enviadas à API Gemini para gerar respostas. "
-                "O GafiBot usa pedidos sem armazenamento de interação do lado da API "
-                "quando essa opção é suportada."
+                "Questions are sent to the Gemini API to generate responses. "
+                "GafiBot uses requests with provider-side interaction storage disabled "
+                "when that option is supported."
             ),
             inline=False,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="status", description="Mostra o estado básico do GafiBot.")
+    @app_commands.command(name="status", description="Show basic GafiBot status.")
     async def status(self, interaction: discord.Interaction) -> None:
         service_ready = getattr(self.bot, "chat_service", None) is not None
         settings = self.bot.settings
-        embed = discord.Embed(title="GafiBot — Estado", colour=discord.Colour.green())
-        embed.add_field(name="Discord", value="Ligado" if self.bot.is_ready() else "A ligar", inline=True)
-        embed.add_field(name="Integração IA", value="Configurada" if service_ready else "Por configurar", inline=True)
-        embed.add_field(name="IA ativada", value="Sim" if settings.ai_enabled else "Não", inline=True)
+        embed = discord.Embed(title="GafiBot — Status", colour=discord.Colour.green())
+        embed.add_field(name="Discord", value="Online" if self.bot.is_ready() else "Connecting", inline=True)
+        embed.add_field(name="AI integration", value="Configured" if service_ready else "Not configured", inline=True)
+        embed.add_field(name="AI enabled", value="Yes" if settings.ai_enabled else "No", inline=True)
         embed.add_field(
-            name="Pedidos à API autorizados",
-            value="Sim" if settings.allow_api_calls else "Não",
+            name="API requests allowed",
+            value="Yes" if settings.allow_api_calls else "No",
             inline=True,
         )
-        embed.add_field(name="Modelo principal", value=settings.gemini_model, inline=True)
+        embed.add_field(name="Primary model", value=settings.gemini_model, inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="personality", description="Escolhe o estilo de resposta do GafiBot.")
+    @app_commands.command(name="personality", description="Choose GafiBot's response style.")
     @app_commands.choices(
         style=[
-            app_commands.Choice(name="Predefinido", value="default"),
+            app_commands.Choice(name="Default", value="default"),
             app_commands.Choice(name="Profissional", value="professional"),
-            app_commands.Choice(name="Descontraído", value="casual"),
-            app_commands.Choice(name="Humor leve", value="funny"),
-            app_commands.Choice(name="Técnico", value="technical"),
-            app_commands.Choice(name="Conciso", value="concise"),
-            app_commands.Choice(name="Professor", value="teacher"),
+            app_commands.Choice(name="Casual", value="casual"),
+            app_commands.Choice(name="Light humour", value="funny"),
+            app_commands.Choice(name="Technical", value="technical"),
+            app_commands.Choice(name="Concise", value="concise"),
+            app_commands.Choice(name="Teacher", value="teacher"),
         ]
     )
     async def personality(
@@ -245,89 +245,78 @@ class GeneralCog(commands.Cog):
             interaction.guild_id or 0, interaction.user.id, "personality", style.value
         )
         await interaction.response.send_message(
-            f"Estilo alterado para **{style.name}**.",
+            f"Style changed to **{style.name}**.",
             ephemeral=True,
         )
 
-    @app_commands.command(name="language", description="Define o idioma preferido das respostas.")
-    @app_commands.choices(
-        language=[
-            app_commands.Choice(name="Automático", value="auto"),
-            app_commands.Choice(name="Português de Portugal", value="pt-PT"),
-            app_commands.Choice(name="English", value="en"),
-        ]
-    )
-    async def language(
-        self, interaction: discord.Interaction, language: app_commands.Choice[str]
-    ) -> None:
+        @app_commands.command(name="language", description="Show GafiBot's fixed response language.")
+    async def language(self, interaction: discord.Interaction) -> None:
         await self.bot.database.set_user_preference(
-            interaction.guild_id or 0, interaction.user.id, "language", language.value
+            interaction.guild_id or 0, interaction.user.id, "language", "en"
         )
         await interaction.response.send_message(
-            f"Idioma definido para **{language.name}**.",
+            "GafiBot is configured to respond only in English.",
             ephemeral=True,
         )
 
-    @app_commands.command(name="explain", description="Pede uma explicação sobre qualquer tema.")
+    @app_commands.command(name="explain", description="Ask for an explanation of any topic.")
     async def explain(self, interaction: discord.Interaction, topic: str) -> None:
-        await self._generate(interaction, f"Explica este tema de forma clara e organizada: {topic}")
+        await self._generate(interaction, f"Explain this topic clearly and in an organised way: {topic}")
 
-    @app_commands.command(name="translate", description="Traduz texto para outro idioma.")
-    async def translate(
-        self, interaction: discord.Interaction, text: str, target_language: str
-    ) -> None:
+        @app_commands.command(name="translate", description="Translate text into English.")
+    async def translate(self, interaction: discord.Interaction, text: str) -> None:
         await self._generate(
             interaction,
-            f"Traduz o texto seguinte para {target_language}. Preserva o sentido e o tom:\n{text}",
+            f"Translate the following text into English. Preserve its meaning and tone:\n{text}",
         )
 
-    @app_commands.command(name="summarize", description="Resume um texto.")
+    @app_commands.command(name="summarize", description="Summarise a text.")
     async def summarize(self, interaction: discord.Interaction, text: str) -> None:
         await self._generate(
             interaction,
-            f"Resume o seguinte texto, mantendo os pontos essenciais:\n{text}",
+            f"Summarise the following text while keeping the key points:\n{text}",
         )
 
-    @app_commands.command(name="brainstorm", description="Gera ideias para um tema ou projeto.")
+    @app_commands.command(name="brainstorm", description="Generate ideas for a topic or project.")
     async def brainstorm(self, interaction: discord.Interaction, topic: str) -> None:
         await self._generate(
             interaction,
-            f"Gera várias ideias originais e práticas para este tema: {topic}",
+            f"Generate several original and practical ideas for this topic: {topic}",
         )
 
-    @app_commands.command(name="quiz", description="Cria um pequeno quiz sobre um tema.")
+    @app_commands.command(name="quiz", description="Create a short quiz about a topic.")
     async def quiz(self, interaction: discord.Interaction, topic: str) -> None:
         await self._generate(
             interaction,
-            f"Cria um quiz curto sobre {topic}, com 5 perguntas de escolha múltipla e soluções no fim.",
+            f"Create a short quiz about {topic}, with 5 multiple-choice questions and answers at the end.",
         )
 
-    @app_commands.command(name="code", description="Ajuda com programação e código.")
+    @app_commands.command(name="code", description="Get help with programming and code.")
     async def code(self, interaction: discord.Interaction, request: str) -> None:
         await self._generate(
             interaction,
-            f"Ajuda com este pedido de programação. Explica as decisões e apresenta código seguro quando aplicável:\n{request}",
+            f"Help with this programming request. Explain your decisions and provide safe code where appropriate:\n{request}",
         )
 
-    @app_commands.command(name="rewrite", description="Reescreve um texto num estilo diferente.")
+    @app_commands.command(name="rewrite", description="Rewrite text in a different style.")
     async def rewrite(
         self, interaction: discord.Interaction, text: str, style: str = "natural"
     ) -> None:
         await self._generate(
             interaction,
-            f"Reescreve o texto seguinte num estilo {style}, mantendo a informação original:\n{text}",
+            f"Rewrite the following text in a {style} style while preserving the original information:\n{text}",
         )
 
-    @app_commands.command(name="joke", description="Pede uma piada adequada ao servidor.")
+    @app_commands.command(name="joke", description="Ask for a joke suitable for the server.")
     async def joke(self, interaction: discord.Interaction) -> None:
-        await self._generate(interaction, "Conta uma piada curta e adequada a uma comunidade geral.")
+        await self._generate(interaction, "Tell a short joke suitable for a general community.")
 
-    @app_commands.command(name="coinflip", description="Lança uma moeda virtual.")
+    @app_commands.command(name="coinflip", description="Flip a virtual coin.")
     async def coinflip(self, interaction: discord.Interaction) -> None:
-        result = secrets.choice(("Cara", "Coroa"))
+        result = secrets.choice(("Heads", "Tails"))
         await interaction.response.send_message(f"🪙 **{result}!**")
 
-    @app_commands.command(name="roll", description="Lança dados virtuais.")
+    @app_commands.command(name="roll", description="Roll virtual dice.")
     async def roll(
         self,
         interaction: discord.Interaction,
@@ -338,10 +327,10 @@ class GeneralCog(commands.Cog):
 
         results = [random.randint(1, sides) for _ in range(count)]
         await interaction.response.send_message(
-            f"🎲 Resultado: **{', '.join(map(str, results))}** (d{sides})"
+            f"🎲 Result: **{', '.join(map(str, results))}** (d{sides})"
         )
 
-    @app_commands.command(name="random", description="Gera um número aleatório dentro de um intervalo.")
+    @app_commands.command(name="random", description="Generate a random number within a range.")
     async def random_number(
         self,
         interaction: discord.Interaction,
@@ -352,16 +341,16 @@ class GeneralCog(commands.Cog):
 
         if minimum > maximum:
             await interaction.response.send_message(
-                "O valor mínimo não pode ser superior ao máximo.",
+                "The minimum value cannot be greater than the maximum.",
                 ephemeral=True,
             )
             return
         if maximum - minimum > 1_000_000_000:
             await interaction.response.send_message(
-                "O intervalo é demasiado grande.",
+                "The range is too large.",
                 ephemeral=True,
             )
             return
         await interaction.response.send_message(
-            f"🎯 Resultado: **{random.randint(minimum, maximum)}**"
+            f"🎯 Result: **{random.randint(minimum, maximum)}**"
         )
