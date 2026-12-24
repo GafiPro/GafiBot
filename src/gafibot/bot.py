@@ -119,7 +119,7 @@ class GafiBot(commands.Bot):
             elif decision.kind == "gif" and decision.url:
                 embed = discord.Embed(colour=discord.Colour.blurple())
                 embed.set_image(url=decision.url)
-                embed.set_footer(text=f"GafiBot · {decision.value}")
+                embed.set_footer(text=f"Zero Point · {decision.value}")
                 await message.channel.send(
                     embed=embed,
                     allowed_mentions=discord.AllowedMentions.none(),
