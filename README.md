@@ -14,7 +14,7 @@ GafiBot is a conversational AI assistant for Discord. The owner must explicitly 
 - Includes slash commands for asking, explaining, translating, summarising, brainstorming, quizzes, coding help, rewriting and simple random utilities.
 - Supports personal personality preferences; language selection is fixed to English.
 - Requires the one configured bot owner to select the only channel allowed to send user prompts to Gemini; without a configured channel, AI requests fail closed.
-- Restricts every administrative slash command to the single Discord user ID in `BOT_OWNER_ID`; Discord server administrators are not automatically allowed.
+- Restricts every administrative slash command to the Discord application owner, resolved automatically from Discord; server administrators are not automatically allowed.
 - Includes per-user, per-server and rolling 30-day request limits.
 - Has input checks, strict provider safety thresholds, output checks and mention neutralisation.
 - Expires conversation context and periodically deletes expired records.
@@ -76,13 +76,7 @@ Install the project:
 python -m pip install -e ".[dev]"
 ~~~
 
-Copy **.env.example** to **.env** and fill in the required values. Generate **DATABASE_ENCRYPTION_KEY** with the command below and keep it private. Set **BOT_OWNER_ID** to your own numeric Discord user ID; this is the only account allowed to use administrative commands. Never commit the real `.env` file. It is ignored by Git.
-
-~~~bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-~~~
-
-Use the generated value as `DATABASE_ENCRYPTION_KEY`. Back it up separately from the database. Losing the key makes encrypted conversation text and GIF URLs permanently unreadable.
+Copy **.env.example** to **.env** and provide **BOT_TOKEN** and **GEMINI_API_KEY**. The database encryption key is generated and stored automatically inside the persistent data folder. Administrative commands are restricted to the Discord application owner, detected automatically from Discord. Never commit the real `.env` file. It is ignored by Git.
 
 ~~~bash
 python -m gafibot.main
@@ -92,14 +86,13 @@ python -m gafibot.main
 
 | Variable | Purpose | Default |
 |---|---|---|
-| DISCORD_TOKEN | Discord bot token | Required |
+| BOT_TOKEN (or DISCORD_TOKEN) | Discord bot token; Bothosting's built-in token field is supported | Required |
 | GEMINI_API_KEY | Gemini API key | Required for AI |
 | GEMINI_MODEL | Primary model ID | gemini-4-hydrogen |
 | GEMINI_FALLBACK_MODELS | Comma-separated fallback model IDs | Empty |
 | AI_ENABLED | Global AI feature switch | true |
-| ALLOW_API_CALLS | Explicit opt-in before provider requests | false |
+| ALLOW_API_CALLS | Optional override for Gemini requests | Enabled automatically when GEMINI_API_KEY is set; can be set to false |
 | DATABASE_PATH | SQLite database location | data/gafibot.sqlite3 |
-| DATABASE_ENCRYPTION_KEY | Fernet key for encrypted conversation text and approved GIF URLs | Required |
 | MAX_INPUT_CHARS | Maximum accepted prompt length | 5000 |
 | MAX_OUTPUT_TOKENS | Maximum model output tokens | 700 |
 | MAX_CONTEXT_MESSAGES | Recent messages retained per conversation | 10 |
@@ -117,14 +110,13 @@ python -m gafibot.main
 | CHATROOM_CONTEXT_MESSAGES | Maximum recent eligible chatroom messages held in RAM | 8 |
 | CHATROOM_CONTEXT_TTL_SECONDS | Maximum age of chatroom context in RAM | 120 |
 | CHATROOM_MAX_MESSAGE_CHARS | Maximum characters accepted from one chatroom message | 600 |
-| BOT_OWNER_ID | The one Discord user ID allowed to execute all admin commands | Empty (admin commands locked) |
 | LOG_LEVEL | Logging verbosity | INFO |
 
 ### Cost and quota safety
 
-**ALLOW_API_CALLS** is false by default. This prevents provider requests until the operator explicitly opts in.
+When **GEMINI_API_KEY** is supplied, Gemini requests are enabled automatically. Set **ALLOW_API_CALLS=false** to disable them.
 
-The application cannot reliably infer whether a Google API key is on a free quota or a billable tier. Setting **ALLOW_API_CALLS=true** is an explicit decision to permit requests; it is not proof that requests will be free.
+The application cannot reliably infer whether a Google API key is on a free quota or a billable tier. A configured key permits requests; it is not proof that requests will be free. Check the key's quota and billing settings with the account owner before using it.
 
 The request caps reduce accidental overuse, but they are not a monetary USD spending cap and do not replace checking current provider pricing, quotas and billing settings. Do not enable billable usage without understanding those settings.
 
@@ -132,13 +124,11 @@ Fallback model IDs must be selected and tested by the operator. GafiBot does not
 
 ## 5. Hosting and secrets
 
-For production, do not upload .env to the host or repository. Add **DISCORD_TOKEN** and **GEMINI_API_KEY** using the host's private Secrets / Environment Variables feature.
+For production, do not upload .env to the host or repository. Add **BOT_TOKEN** using the host's built-in Discord bot token field and add **GEMINI_API_KEY** as a private environment variable/Secret.
 
-The application does not persist `DISCORD_TOKEN` or `GEMINI_API_KEY` in SQLite and does not offer a Discord command or public web form for entering them. Supply these values through the host's private environment/Secrets facility.
+The application accepts Bothosting's `BOT_TOKEN` directly; local setups may use `DISCORD_TOKEN`. Neither credential is stored in SQLite.
 
-`DATABASE_ENCRYPTION_KEY` is separate from those provider credentials. GafiBot encrypts saved conversation text and approved GIF URLs before storing them. Server, channel and user IDs, configuration, labels and timestamps are still stored as ordinary SQLite metadata; this is field-level encryption, not whole-disk or whole-database encryption. Existing plaintext conversation rows and GIF URLs are encrypted automatically on startup when the key is configured.
-
-Keep the encryption key outside the database and back it up separately. If the key is lost, the encrypted content cannot be recovered. Changing the key requires a deliberate data re-encryption procedure; do not simply replace it.
+GafiBot creates a random encryption key automatically and stores it in `data/.gafibot-encryption-key`, beside the SQLite database. This keeps manual setup to the two provider credentials while preserving encryption of saved conversation text and approved GIF URLs. Keep the data folder persistent and include the key file in private backups. If the host deletes that file while retaining the database, encrypted conversation text cannot be recovered. Server, channel and user IDs, configuration, labels and timestamps remain ordinary SQLite metadata.
 
 Important hosting limitation: a cloud platform that controls the VM can potentially inspect its memory, running processes or environment. Private Secrets reduce accidental exposure in dashboards and logs, while database field encryption protects copied database files; neither makes credentials invisible to the infrastructure provider while the bot is running. Use a provider you trust, restrict account access and enable multi-factor authentication.
 
@@ -156,7 +146,7 @@ Suggested setup:
 2. Restrict inbound network access to SSH from your own network where possible. GafiBot connects out to Discord and Gemini; it does not need a public application port.
 3. Install Docker Engine and the Docker Compose plugin using their official installation instructions.
 4. Clone the development branch: `git clone --branch develop https://github.com/GafiPro/GafiBot.git`.
-5. Create `.env`, generate `DATABASE_ENCRYPTION_KEY`, set `BOT_OWNER_ID`, and enter `DISCORD_TOKEN` and `GEMINI_API_KEY` as private environment values. On Linux, run `chmod 600 .env`.
+5. Set `BOT_TOKEN` and `GEMINI_API_KEY` as private environment values. The application creates its own database encryption key and detects the Discord application owner automatically.
 6. Start the hardened Compose service with `docker compose up -d --build` and check `docker compose logs -f gafibot`.
 
 Do not create paid resources, larger boot volumes or extra services unless you have checked their price first. Free capacity and account-verification requirements can vary.
@@ -214,7 +204,7 @@ On Windows, use an equivalent persistent volume path supported by Docker Desktop
 
 ### Server administration
 
-Every command in this section is restricted to the single Discord user ID configured in **BOT_OWNER_ID**. This check is independent of Discord's server roles: a server administrator with a different ID is denied. If **BOT_OWNER_ID** is empty, nobody can use these commands.
+Every command in this section is restricted to the Discord application owner reported by Discord. A server administrator with a different account is denied; no owner ID needs to be configured manually.
 
 - **/ai_toggle** — enable or disable AI replies in the server.
 - **/ai_channel** — select the only text channel allowed to send user messages to Gemini. Clearing the setting disables direct AI requests; it does not open all channels.
@@ -224,7 +214,7 @@ Every command in this section is restricted to the single Discord user ID config
 - **/chatroom_status** — inspect the chatroom settings and current availability.
 - **/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** — manage the server's manually approved GIF library.
 
-The **/owner_status** command uses the same single-owner restriction. To find your ID in Discord, enable Developer Mode, right-click your account and select **Copy User ID**.
+The **/owner_status** command uses the same application-owner restriction. Discord supplies the owner information automatically when the bot logs in.
 
 ## 8. Safety and privacy
 
@@ -245,7 +235,7 @@ GafiBot applies several layers:
 5. Conversation context is stored per guild, channel and user, and only messages explicitly directed to the bot are retained.
 6. Context expires after the configured TTL and is deleted by the hourly cleanup task.
 7. Users can run **/reset** or **/forget** to remove their stored context.
-8. Conversation text and approved GIF URLs are encrypted at rest using the separate `DATABASE_ENCRYPTION_KEY`. Discord IDs, channel/server configuration and usage timestamps are not encrypted.
+8. Conversation text and approved GIF URLs are encrypted at rest using a key generated automatically in the persistent data folder. Discord IDs, channel/server configuration and usage timestamps are not encrypted.
 
 Automated moderation is not perfect and should not be treated as a substitute for human moderation or Discord's own safety tools. Do not use the bot to process highly sensitive personal information.
 
