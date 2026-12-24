@@ -13,7 +13,7 @@ ENV_NAMES = (
     "CHATROOM_GLOBAL_COOLDOWN_SECONDS", "CHATROOM_USER_COOLDOWN_SECONDS",
     "CHATROOM_MAX_CHECKS_PER_HOUR", "CHATROOM_MAX_CHECKS_PER_DAY",
     "CHATROOM_CONTEXT_MESSAGES", "CHATROOM_CONTEXT_TTL_SECONDS",
-    "CHATROOM_MAX_MESSAGE_CHARS", "BOT_OWNER_ID", "LOG_LEVEL",
+    "CHATROOM_MAX_MESSAGE_CHARS", "BOT_OWNER_ID", "LOG_LEVEL", "DATABASE_ENCRYPTION_KEY",
 )
 
 
@@ -22,6 +22,7 @@ def clean_environment(monkeypatch):
     for name in ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DISCORD_TOKEN", "test-token")
+    monkeypatch.setenv("DATABASE_ENCRYPTION_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
     monkeypatch.setattr("gafibot.config.load_dotenv", lambda **kwargs: None)
 
 
@@ -125,3 +126,16 @@ def test_invalid_bot_owner_id_is_rejected(clean_environment, monkeypatch, value)
 def test_single_bot_owner_id_is_loaded(clean_environment, monkeypatch):
     monkeypatch.setenv("BOT_OWNER_ID", "123456789012345678")
     assert Settings.from_env().bot_owner_id == 123456789012345678
+
+
+def test_database_encryption_key_is_required(monkeypatch, clean_environment):
+    monkeypatch.delenv("DATABASE_ENCRYPTION_KEY")
+    with pytest.raises(ConfigurationError, match="DATABASE_ENCRYPTION_KEY is required"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("value", ["not-a-key", "short", ""])
+def test_invalid_database_encryption_key_is_rejected(monkeypatch, clean_environment, value):
+    monkeypatch.setenv("DATABASE_ENCRYPTION_KEY", value)
+    with pytest.raises(ConfigurationError):
+        Settings.from_env()
