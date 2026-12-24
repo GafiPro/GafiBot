@@ -36,7 +36,7 @@ class AdminCog(commands.Cog):
             interjector = getattr(self.bot, "chatroom_interjector", None)
             if interjector is not None:
                 interjector.clear_guild(interaction.guild_id)
-        state = "enabled" if enabled else "desenabled"
+        state = "enabled" if enabled else "disabled"
         await interaction.response.send_message(
             f"AI replies have been **{state}** in this server.",
             ephemeral=True,
@@ -150,7 +150,7 @@ class AdminCog(commands.Cog):
             inline=True,
         )
         embed.add_field(
-            name="Probabilidade inicial",
+            name="Initial probability",
             value=f"{settings.chatroom_reply_chance * 100:.2f}% per eligible message",
             inline=True,
         )
@@ -170,7 +170,7 @@ class AdminCog(commands.Cog):
             inline=True,
         )
         embed.add_field(
-            name="Contexto",
+            name="Context",
             value=(
                 f"Up to {settings.chatroom_context_messages} messages / "
                 f"{settings.chatroom_context_ttl_seconds}s in RAM; not stored in the database."
@@ -280,7 +280,7 @@ class AdminCog(commands.Cog):
     @app_commands.check(_is_configured_bot_owner)
     async def owner_status(self, interaction: discord.Interaction) -> None:
         embed = discord.Embed(title="GafiBot — Global diagnostics", colour=discord.Colour.blurple())
-        embed.add_field(name="Servidores", value=str(len(self.bot.guilds)), inline=True)
+        embed.add_field(name="Servers", value=str(len(self.bot.guilds)), inline=True)
         embed.add_field(name="Discord latency", value=f"{self.bot.latency * 1000:.0f} ms", inline=True)
         embed.add_field(name="AI connection", value="Configured" if self.bot.chat_service else "Not configured", inline=True)
         embed.add_field(name="Model", value=self.bot.settings.gemini_model, inline=True)
