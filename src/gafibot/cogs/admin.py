@@ -47,7 +47,7 @@ class AdminCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(name="ai_channel", description="Set the only channel where GafiBot can send prompts to Gemini.")
+    @app_commands.command(name="ai_channel", description="Set the only channel where Zero Point can send prompts to Gemini.")
     @app_commands.check(_is_configured_bot_owner)
     async def ai_channel(
         self,
@@ -62,7 +62,7 @@ class AdminCog(commands.Cog):
             channel.id if channel is not None else None,
         )
         message = (
-            f"Direct GafiBot replies are limited to {channel.mention}."
+            f"Direct Zero Point replies are limited to {channel.mention}."
             if channel is not None
             else "Direct AI replies are disabled. Select a channel with /ai_channel to enable them."
         )
@@ -72,7 +72,7 @@ class AdminCog(commands.Cog):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @app_commands.command(name="chatroom", description="Choose the channel for rare, spontaneous GafiBot interjections.")
+    @app_commands.command(name="chatroom", description="Choose the channel for rare, spontaneous Zero Point interjections.")
     @app_commands.check(_is_configured_bot_owner)
     async def chatroom(
         self,
@@ -87,12 +87,12 @@ class AdminCog(commands.Cog):
         if interjector is not None:
             interjector.clear_guild(interaction.guild_id)
         await interaction.response.send_message(
-            f"Chatroom set to {channel.mention}. GafiBot will only consider spontaneous interjections in that channel.",
+            f"Chatroom set to {channel.mention}. Zero Point will only consider spontaneous interjections in that channel.",
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @app_commands.command(name="chatroom_off", description="Disable spontaneous GafiBot interjections.")
+    @app_commands.command(name="chatroom_off", description="Disable spontaneous Zero Point interjections.")
     @app_commands.check(_is_configured_bot_owner)
     async def chatroom_off(self, interaction: discord.Interaction) -> None:
         if interaction.guild_id is None:
@@ -141,7 +141,7 @@ class AdminCog(commands.Cog):
         else:
             state = "Inactive"
         embed = discord.Embed(
-            title="GafiBot — Chatroom",
+            title="Zero Point — Chatroom",
             colour=discord.Colour.green() if active else discord.Colour.orange(),
         )
         embed.add_field(
@@ -264,7 +264,7 @@ class AdminCog(commands.Cog):
             return
         today, month = await self.bot.database.usage_stats(interaction.guild_id)
         embed = discord.Embed(
-            title="GafiBot — Usage",
+            title="Zero Point — Usage",
             colour=discord.Colour.blurple(),
             description="Count of reserved requests; this is not a provider invoice.",
         )
@@ -284,7 +284,7 @@ class AdminCog(commands.Cog):
     @app_commands.command(name="owner_status", description="Show global diagnostics to the bot owner.")
     @app_commands.check(_is_configured_bot_owner)
     async def owner_status(self, interaction: discord.Interaction) -> None:
-        embed = discord.Embed(title="GafiBot — Global diagnostics", colour=discord.Colour.blurple())
+        embed = discord.Embed(title="Zero Point — Global diagnostics", colour=discord.Colour.blurple())
         embed.add_field(name="Servers", value=str(len(self.bot.guilds)), inline=True)
         embed.add_field(name="Discord latency", value=f"{self.bot.latency * 1000:.0f} ms", inline=True)
         embed.add_field(name="AI connection", value="Configured" if self.bot.chat_service else "Not configured", inline=True)
