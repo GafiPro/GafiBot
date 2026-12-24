@@ -32,3 +32,12 @@ def test_system_instruction_requires_english_only():
 
     assert "Always answer in English" in SYSTEM_INSTRUCTION
     assert "Never switch to another language" in SYSTEM_INSTRUCTION
+
+
+def test_system_instruction_uses_zero_point_identity():
+    from gafibot.security.moderation import SYSTEM_INSTRUCTION
+
+    assert "You are Zero Point" in SYSTEM_INSTRUCTION
+    assert "Your name is Zero Point" in SYSTEM_INSTRUCTION
+    assert "Never identify yourself as GafiBot" in SYSTEM_INSTRUCTION
+    assert "You are GafiBot" not in SYSTEM_INSTRUCTION
