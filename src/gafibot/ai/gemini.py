@@ -378,7 +378,7 @@ class GeminiProvider:
                 )
             except _TryNextModel:
                 logger.warning(
-                    "Gemini model %s failed after its retry budget; trying the next configured model.",
+                    "Gemini model %s was skipped; trying the next configured model.",
                     model,
                 )
                 continue
