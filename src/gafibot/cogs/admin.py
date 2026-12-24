@@ -283,6 +283,67 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="owner_status", description="Show global diagnostics to the bot owner.")
     @app_commands.check(_is_configured_bot_owner)
+    @app_commands.command(
+        name="logs_channel",
+        description="Set or disable the bot's global error log channel.",
+    )
+    @app_commands.check(_is_configured_bot_owner)
+    @app_commands.describe(channel="Text channel for technical error reports; omit to disable.")
+    async def logs_channel(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.TextChannel | None = None,
+    ) -> None:
+        guild = interaction.guild
+        if guild is None or interaction.guild_id is None:
+            await interaction.response.send_message(
+                "This command can only be used in a server.",
+                ephemeral=True,
+            )
+            return
+
+        if channel is None:
+            await self.bot.database.set_logs_channel(None)
+            await interaction.response.send_message(
+                "Discord error reporting has been disabled.",
+                ephemeral=True,
+            )
+            return
+
+        if channel.guild.id != guild.id:
+            await interaction.response.send_message(
+                "The log channel must belong to this server.",
+                ephemeral=True,
+            )
+            return
+
+        bot_member = guild.me
+        if bot_member is None and self.bot.user is not None:
+            bot_member = guild.get_member(self.bot.user.id)
+        if bot_member is None:
+            await interaction.response.send_message(
+                "I could not verify my permissions in that channel.",
+                ephemeral=True,
+            )
+            return
+
+        permissions = channel.permissions_for(bot_member)
+        if not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
+            await interaction.response.send_message(
+                "I need permission to view the channel, send messages and embed links there.",
+                ephemeral=True,
+            )
+            return
+
+        await self.bot.database.set_logs_channel(channel.id)
+        await interaction.response.send_message(
+            f"Global error reports will be sent to {channel.mention}. "
+            "Reports contain technical error details and code location, but not message contents, "
+            "API keys or tokens. Use /logs_channel without a channel to disable reporting.",
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
     async def owner_status(self, interaction: discord.Interaction) -> None:
         embed = discord.Embed(title="Zero Point — Global diagnostics", colour=discord.Colour.blurple())
         embed.add_field(name="Servers", value=str(len(self.bot.guilds)), inline=True)
