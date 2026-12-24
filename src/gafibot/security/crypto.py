@@ -40,8 +40,8 @@ class DataCipher:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
         except (InvalidToken, UnicodeEncodeError, UnicodeDecodeError, ValueError) as exc:
             raise DataCipherError(
-                "Stored database data could not be decrypted. The local encryption key "
-                "may be missing, changed or damaged."
+                "Stored database data could not be decrypted. Check that the original encryption key "
+                "is still present."
             ) from exc
 
 
