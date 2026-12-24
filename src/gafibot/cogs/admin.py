@@ -281,8 +281,6 @@ class AdminCog(commands.Cog):
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="owner_status", description="Show global diagnostics to the bot owner.")
-    @app_commands.check(_is_configured_bot_owner)
     @app_commands.command(
         name="logs_channel",
         description="Set or disable the bot's global error log channel.",
@@ -344,6 +342,8 @@ class AdminCog(commands.Cog):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
+    @app_commands.command(name="owner_status", description="Show global diagnostics to the bot owner.")
+    @app_commands.check(_is_configured_bot_owner)
     async def owner_status(self, interaction: discord.Interaction) -> None:
         embed = discord.Embed(title="Zero Point — Global diagnostics", colour=discord.Colour.blurple())
         embed.add_field(name="Servers", value=str(len(self.bot.guilds)), inline=True)
