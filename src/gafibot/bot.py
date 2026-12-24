@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import traceback
 
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 
 from gafibot.ai.base import AIProvider
@@ -40,6 +43,9 @@ class GafiBot(commands.Bot):
         self.provider: AIProvider | None = None
         self.chat_service: ChatService | None = None
         self.chatroom_interjector: ChatroomInterjector | None = None
+        self._error_log_lock = asyncio.Lock()
+        self._next_error_log_at = 0.0
+        self._suppressed_error_logs = 0
 
     async def setup_hook(self) -> None:
         await self.database.connect()
@@ -74,9 +80,116 @@ class GafiBot(commands.Bot):
     async def before_retention_cleanup(self) -> None:
         await self.wait_until_ready()
 
+    @retention_cleanup.error
+    async def retention_cleanup_error(self, error: BaseException) -> None:
+        logger.error("Retention cleanup task failed (%s).", type(error).__name__)
+        await self.report_error("Background retention cleanup", error)
+
     async def on_ready(self) -> None:
         user_id = self.user.id if self.user else "unknown"
         logger.info("Connected to Discord as %s (ID %s).", self.user, user_id)
+
+    async def report_error(self, source: str, error: BaseException) -> None:
+        """Send a privacy-safe diagnostic to the configured Discord log channel."""
+        try:
+            channel_id = await self.database.get_logs_channel()
+        except Exception as database_error:
+            logger.warning(
+                "Could not read the configured error log channel (%s).",
+                type(database_error).__name__,
+            )
+            return
+
+        if channel_id is None:
+            return
+
+        loop = asyncio.get_running_loop()
+        async with self._error_log_lock:
+            if loop.time() < self._next_error_log_at:
+                self._suppressed_error_logs += 1
+                return
+            self._next_error_log_at = loop.time() + 15
+            suppressed = self._suppressed_error_logs
+            self._suppressed_error_logs = 0
+
+        channel = self.get_channel(channel_id)
+        if channel is None:
+            try:
+                channel = await self.fetch_channel(channel_id)
+            except discord.HTTPException as fetch_error:
+                logger.warning(
+                    "Could not access the configured error log channel (%s).",
+                    type(fetch_error).__name__,
+                )
+                return
+
+        if not isinstance(channel, discord.TextChannel):
+            logger.warning("Configured error log destination is not a text channel.")
+            return
+
+        frames = traceback.extract_tb(error.__traceback__) if error.__traceback__ else []
+        if frames:
+            frame = frames[-1]
+            location = f"{frame.filename.rsplit('/', 1)[-1]}:{frame.lineno} in {frame.name}"
+        else:
+            location = "Location unavailable"
+
+        embed = discord.Embed(
+            title="Zero Point — Error report",
+            description=(
+                "An unexpected error occurred. Detailed diagnostic information remains "
+                "in the hosting console."
+            ),
+            colour=discord.Colour.red(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(name="Source", value=source[:200], inline=True)
+        embed.add_field(name="Exception", value=type(error).__name__[:100], inline=True)
+        embed.add_field(name="Code location", value=location[:200], inline=False)
+        if suppressed:
+            embed.add_field(
+                name="Additional errors suppressed",
+                value=f"{suppressed} additional error notification(s) in the last 15 seconds.",
+                inline=False,
+            )
+        embed.set_footer(text="User messages, conversation contents and credentials are not included.")
+
+        try:
+            await channel.send(
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException as send_error:
+            logger.warning(
+                "Could not deliver an error report to Discord (%s).",
+                type(send_error).__name__,
+            )
+
+    async def on_app_command_error(
+        self,
+        interaction: discord.Interaction,
+        error: app_commands.AppCommandError,
+    ) -> None:
+        if isinstance(error, app_commands.CheckFailure):
+            return
+        original = error.original if isinstance(error, app_commands.CommandInvokeError) else error
+        command_name = interaction.command.name if interaction.command else "unknown"
+        source = f"Slash command /{command_name}"
+        logger.error("%s failed (%s).", source, type(original).__name__)
+        await self.report_error(source, original)
+
+    async def on_command_error(
+        self,
+        context: commands.Context,
+        error: commands.CommandError,
+    ) -> None:
+        if isinstance(error, (commands.CommandNotFound, commands.CheckFailure)):
+            return
+        original = error.original if isinstance(error, commands.CommandInvokeError) else error
+        command_name = context.command.qualified_name if context.command else "unknown"
+        source = f"Text command {command_name}"
+        logger.error("%s failed (%s).", source, type(original).__name__)
+        await self.report_error(source, original)
 
     async def _handle_chatroom_message(self, message: discord.Message) -> None:
         """Check only the configured channel; all other server messages are ignored here."""
@@ -126,6 +239,7 @@ class GafiBot(commands.Bot):
                 )
         except discord.HTTPException as exc:
             logger.warning("Chatroom interjection could not be sent (%s).", type(exc).__name__)
+            await self.report_error("Sending a chatroom response", exc)
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or message.webhook_id is not None or self.user is None:
@@ -207,8 +321,9 @@ class GafiBot(commands.Bot):
                         )
                     except discord.HTTPException as exc:
                         logger.warning("Discord could not send a reply (%s).", type(exc).__name__)
-                    except Exception:
+                    except Exception as exc:
                         logger.exception("Unexpected error while handling a chat message.")
+                        await self.report_error("Handling an AI chat message", exc)
             elif guild_enabled and allowed_channel is None:
                 await message.reply(
                     "AI is blocked on this server until the owner configures an allowed channel. "
@@ -224,8 +339,9 @@ class GafiBot(commands.Bot):
         if self.chatroom_interjector is not None:
             try:
                 await self._handle_chatroom_message(message)
-            except Exception:
+            except Exception as exc:
                 logger.exception("Unexpected error while checking the configured chatroom.")
+                await self.report_error("Checking the spontaneous chatroom", exc)
 
         await self.process_commands(message)
 
