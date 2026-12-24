@@ -177,7 +177,7 @@ class GafiBot(commands.Bot):
                 else:
                     prompt = re.sub(rf"<@!?{self.user.id}>", "", message.content).strip()
                     if not prompt and replied_to_bot:
-                        prompt = "Continua a conversa tendo em conta a minha resposta anterior."
+                        prompt = "Continue the conversation based on my previous reply."
                     if not prompt:
                         prompt = "Hello! How can I help?"
 
