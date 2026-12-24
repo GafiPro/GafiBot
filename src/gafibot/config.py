@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from gafibot.security.crypto import DataCipher
+from gafibot.security.crypto import DataCipher, load_or_create_key
 
 
 class ConfigurationError(RuntimeError):
@@ -54,18 +54,6 @@ def _float(name: str, default: float, minimum: float, maximum: float) -> float:
     return value
 
 
-def _optional_id(name: str) -> int | None:
-    raw = os.getenv(name, "").strip()
-    if not raw:
-        return None
-    if not raw.isdecimal():
-        raise ConfigurationError(f"{name} must contain one numeric Discord user ID.")
-    value = int(raw)
-    if not 0 < value < 2**64:
-        raise ConfigurationError(f"{name} is outside the valid Discord ID range.")
-    return value
-
-
 @dataclass(frozen=True, slots=True)
 class Settings:
     discord_token: str
@@ -93,20 +81,25 @@ class Settings:
     chatroom_context_messages: int
     chatroom_context_ttl_seconds: int
     chatroom_max_message_chars: int
-    bot_owner_id: int | None
     log_level: str
 
     @classmethod
     def from_env(cls) -> Settings:
         load_dotenv(override=False)
 
-        discord_token = os.getenv("DISCORD_TOKEN", "").strip()
+        # Bothosting provides BOT_TOKEN automatically; DISCORD_TOKEN remains supported locally.
+        discord_token = (
+            os.getenv("DISCORD_TOKEN", "").strip()
+            or os.getenv("BOT_TOKEN", "").strip()
+        )
         if not discord_token:
-            raise ConfigurationError("DISCORD_TOKEN is required.")
+            raise ConfigurationError("BOT_TOKEN (or DISCORD_TOKEN) is required.")
 
         ai_enabled = _bool("AI_ENABLED", True)
-        allow_api_calls = _bool("ALLOW_API_CALLS", False)
         gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        # Supplying a Gemini key enables AI automatically. Set ALLOW_API_CALLS=false
+        # explicitly to keep provider calls disabled.
+        allow_api_calls = _bool("ALLOW_API_CALLS", bool(gemini_api_key))
 
         if ai_enabled and allow_api_calls and not gemini_api_key:
             raise ConfigurationError(
@@ -123,17 +116,13 @@ class Settings:
             raise ConfigurationError("GEMINI_MODEL cannot be empty.")
 
         database_path = Path(os.getenv("DATABASE_PATH", "data/gafibot.sqlite3")).expanduser()
-        database_encryption_key = os.getenv("DATABASE_ENCRYPTION_KEY", "").strip()
-        if not database_encryption_key:
-            raise ConfigurationError(
-                "DATABASE_ENCRYPTION_KEY is required. Generate a Fernet key and store it "
-                "in the private environment configuration."
-            )
         try:
-            DataCipher(database_encryption_key)
-        except ValueError as exc:
+            database_encryption_key = load_or_create_key(
+                database_path.parent / ".gafibot-encryption-key"
+            )
+        except (OSError, ValueError) as exc:
             raise ConfigurationError(
-                "DATABASE_ENCRYPTION_KEY must be a valid Fernet key."
+                "Could not load or create the local database encryption key."
             ) from exc
         log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
         if log_level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
@@ -169,6 +158,5 @@ class Settings:
             chatroom_context_messages=_int("CHATROOM_CONTEXT_MESSAGES", 8, 1, 20),
             chatroom_context_ttl_seconds=_int("CHATROOM_CONTEXT_TTL_SECONDS", 120, 1, 3600),
             chatroom_max_message_chars=_int("CHATROOM_MAX_MESSAGE_CHARS", 600, 50, 4000),
-            bot_owner_id=_optional_id("BOT_OWNER_ID"),
             log_level=log_level,
         )
