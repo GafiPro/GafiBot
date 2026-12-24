@@ -26,9 +26,6 @@ class DataCipher:
             raise ValueError("DATABASE_ENCRYPTION_KEY must be a valid Fernet key.") from exc
 
     def encrypt(self, value: str) -> str:
-        if value.startswith(CIPHER_PREFIX):
-            self.decrypt(value)
-            return value
         token = self._fernet.encrypt(value.encode("utf-8")).decode("ascii")
         return f"{CIPHER_PREFIX}{token}"
 
