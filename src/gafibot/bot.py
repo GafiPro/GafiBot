@@ -44,10 +44,6 @@ class GafiBot(commands.Bot):
     async def setup_hook(self) -> None:
         await self.database.connect()
         await self.database.purge_expired()
-        if self.settings.bot_owner_id is None:
-            logger.warning(
-                "BOT_OWNER_ID is empty; all administrative slash commands will be denied."
-            )
         if self.settings.gemini_api_key:
             self.provider = GeminiProvider(self.settings)
             self.chat_service = ChatService(self.settings, self.database, self.provider)
