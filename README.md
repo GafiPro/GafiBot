@@ -8,6 +8,7 @@ GafiBot is a conversational AI assistant for Discord. The owner must explicitly 
 - Optional, rare AI interjections in one administrator-selected channel per server, behind a local 0.7% random gate.
 - Uses Google's official Google Gen AI Python SDK and the Gemini Interactions API.
 - Keeps conversation context locally in SQLite, separated by server, channel and user.
+- Encrypts saved conversation text and approved GIF URLs with authenticated Fernet encryption before writing them to SQLite.
 - Sends Gemini interactions with server-side interaction storage disabled.
 - English is the only supported response language, regardless of the user's input language.
 - Includes slash commands for asking, explaining, translating, summarising, brainstorming, quizzes, coding help, rewriting and simple random utilities.
@@ -75,7 +76,13 @@ Install the project:
 python -m pip install -e ".[dev]"
 ~~~
 
-Copy **.env.example** to **.env** and fill in the required values. Set **BOT_OWNER_ID** to your own numeric Discord user ID; this is the only account allowed to use administrative commands. Never commit the real .env file. The `.env` file is ignored by Git.
+Copy **.env.example** to **.env** and fill in the required values. Generate **DATABASE_ENCRYPTION_KEY** with the command below and keep it private. Set **BOT_OWNER_ID** to your own numeric Discord user ID; this is the only account allowed to use administrative commands. Never commit the real `.env` file. It is ignored by Git.
+
+~~~bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+~~~
+
+Use the generated value as `DATABASE_ENCRYPTION_KEY`. Back it up separately from the database. Losing the key makes encrypted conversation text and GIF URLs permanently unreadable.
 
 ~~~bash
 python -m gafibot.main
@@ -92,6 +99,7 @@ python -m gafibot.main
 | AI_ENABLED | Global AI feature switch | true |
 | ALLOW_API_CALLS | Explicit opt-in before provider requests | false |
 | DATABASE_PATH | SQLite database location | data/gafibot.sqlite3 |
+| DATABASE_ENCRYPTION_KEY | Fernet key for encrypted conversation text and approved GIF URLs | Required |
 | MAX_INPUT_CHARS | Maximum accepted prompt length | 5000 |
 | MAX_OUTPUT_TOKENS | Maximum model output tokens | 700 |
 | MAX_CONTEXT_MESSAGES | Recent messages retained per conversation | 10 |
@@ -126,9 +134,32 @@ Fallback model IDs must be selected and tested by the operator. GafiBot does not
 
 For production, do not upload .env to the host or repository. Add **DISCORD_TOKEN** and **GEMINI_API_KEY** using the host's private Secrets / Environment Variables feature.
 
-The application does not persist API keys in SQLite and does not offer a Discord command or public web form for entering them. This is intentional: avoiding persistent storage of credentials is safer than encrypting them in a database. If the hosting platform has no private secret facility, do not use it for production credentials.
+The application does not persist `DISCORD_TOKEN` or `GEMINI_API_KEY` in SQLite and does not offer a Discord command or public web form for entering them. Supply these values through the host's private environment/Secrets facility.
+
+`DATABASE_ENCRYPTION_KEY` is separate from those provider credentials. GafiBot encrypts saved conversation text and approved GIF URLs before storing them. Server, channel and user IDs, configuration, labels and timestamps are still stored as ordinary SQLite metadata; this is field-level encryption, not whole-disk or whole-database encryption. Existing plaintext conversation rows and GIF URLs are encrypted automatically on startup when the key is configured.
+
+Keep the encryption key outside the database and back it up separately. If the key is lost, the encrypted content cannot be recovered. Changing the key requires a deliberate data re-encryption procedure; do not simply replace it.
+
+Important hosting limitation: a cloud platform that controls the VM can potentially inspect its memory, running processes or environment. Private Secrets reduce accidental exposure in dashboards and logs, while database field encryption protects copied database files; neither makes credentials invisible to the infrastructure provider while the bot is running. Use a provider you trust, restrict account access and enable multi-factor authentication.
 
 Use a persistent volume mounted at **/app/data**. If the host's filesystem is ephemeral, configure external backups before deploying.
+
+### Recommended free 24/7 host: Oracle Cloud Always Free
+
+The most suitable free option for this Gateway-connected Discord bot is an Oracle Cloud Infrastructure Always Free Linux VM. The Always Free Ampere A1 allowance is equivalent to up to 2 OCPUs and 12 GB of RAM, with the VM and boot volume created in the tenancy's home region. Availability is not guaranteed: a region can temporarily have no free capacity.
+
+Oracle may reclaim Always Free compute instances that meet its published idle criteria over a seven-day period. A quiet Discord bot can have very low resource use, so this is not an uptime guarantee. Treat it as a free hobby host that can occasionally go offline, not a production SLA.
+
+Suggested setup:
+
+1. Create an Always Free-eligible A1 VM in the home region, using an Ubuntu or other supported Linux image. Confirm the shape and boot volume are marked **Always Free** before creating resources.
+2. Restrict inbound network access to SSH from your own network where possible. GafiBot connects out to Discord and Gemini; it does not need a public application port.
+3. Install Docker Engine and the Docker Compose plugin using their official installation instructions.
+4. Clone the development branch: `git clone --branch develop https://github.com/GafiPro/GafiBot.git`.
+5. Create `.env`, generate `DATABASE_ENCRYPTION_KEY`, set `BOT_OWNER_ID`, and enter `DISCORD_TOKEN` and `GEMINI_API_KEY` as private environment values. On Linux, run `chmod 600 .env`.
+6. Start the hardened Compose service with `docker compose up -d --build` and check `docker compose logs -f gafibot`.
+
+Do not create paid resources, larger boot volumes or extra services unless you have checked their price first. Free capacity and account-verification requirements can vary.
 
 ## 6. Docker deployment
 
@@ -214,6 +245,7 @@ GafiBot applies several layers:
 5. Conversation context is stored per guild, channel and user, and only messages explicitly directed to the bot are retained.
 6. Context expires after the configured TTL and is deleted by the hourly cleanup task.
 7. Users can run **/reset** or **/forget** to remove their stored context.
+8. Conversation text and approved GIF URLs are encrypted at rest using the separate `DATABASE_ENCRYPTION_KEY`. Discord IDs, channel/server configuration and usage timestamps are not encrypted.
 
 Automated moderation is not perfect and should not be treated as a substitute for human moderation or Discord's own safety tools. Do not use the bot to process highly sensitive personal information.
 
@@ -259,6 +291,8 @@ GitHub Actions runs linting, tests and third-party dependency auditing on pushes
 - Local moderation checks are intentionally limited; the provider's safety filters are an additional layer, not a guarantee of perfect classification.
 - English is the only supported response language. The /translate utility always translates into English; there are no other language settings.
 - The initial deployment uses SQLite and is intended for a single bot process. For multiple replicas, migrate to a shared database and distributed rate limiting first.
+- Database field encryption protects stored conversation text and approved GIF URLs, not every SQLite column, the VM filesystem, process memory or the host's view of runtime secrets.
+- Oracle Always Free may reclaim instances that meet its published idle criteria; automatic container restart cannot recover a reclaimed VM.
 - Tests use local fakes and do not prove that a real Discord token, Gemini API key, selected model or particular host configuration works.
 
 ## Official documentation
