@@ -10,6 +10,9 @@ GafiBot is a conversational AI assistant for Discord. The owner must explicitly 
 - Keeps conversation context locally in SQLite, separated by server, channel and user.
 - Encrypts saved conversation text and approved GIF URLs with authenticated Fernet encryption before writing them to SQLite.
 - Sends Gemini interactions with server-side interaction storage disabled.
+- Retries temporary Gemini failures up to three times per model, with 2-second and 5-second backoff delays.
+- Automatically falls back to configured stable text models after temporary outages, exhausted quotas or unavailable models.
+- Remembers the active fallback and models that exhausted quota or became unavailable in `data/.gemini-provider-state.json`; the preferred model and daily exclusions reset at midnight Pacific Time.
 - English is the only supported response language, regardless of the user's input language.
 - Includes slash commands for asking, explaining, translating, summarising, brainstorming, quizzes, coding help, rewriting and simple random utilities.
 - Supports personal personality preferences; language selection is fixed to English.
@@ -27,7 +30,7 @@ This is an initial production-minded foundation, not a claim that every feature 
 - Python 3.12+
 - A Discord application and bot token.
 - A Gemini Developer API key.
-- A hosting platform that supports persistent storage for the SQLite database.
+- A hosting platform that supports persistent storage for the SQLite database and provider state file.
 
 ## 1. Create the Discord application
 
@@ -45,6 +48,8 @@ Do not share the bot token with anyone. If it is ever exposed, reset it in the D
 Create a Gemini API key in Google AI Studio. The configured model is selectable through the environment variable **GEMINI_MODEL**. The initial default is **gemini-4-hydrogen** based on current provider guidance, but model names, access, capacity and quotas can change. Confirm the model is listed and enabled for your own Gemini API project before using it. You can set another available model in the host's environment variables without changing the source code.
 
 The official Python package is **google-genai**. GafiBot uses the Interactions API and sets **store=False** so it does not rely on provider-side conversation state. The bot keeps only the configured local context.
+
+The default fallback chain is **gemini-3.8-flash**, then **gemini-3.5-flash-lite**. Override it with a comma-separated **GEMINI_FALLBACK_MODELS** value. Set that value to `none` to disable fallback. Check model access and pricing for the API project before using a fallback chain, because a different model can have different availability and rates.
 
 ## 3. Local installation
 
@@ -89,7 +94,7 @@ python -m gafibot.main
 | BOT_TOKEN (or DISCORD_TOKEN) | Discord bot token; Bothosting's built-in token field is supported | Required |
 | GEMINI_API_KEY | Gemini API key | Required for AI |
 | GEMINI_MODEL | Primary model ID | gemini-4-hydrogen |
-| GEMINI_FALLBACK_MODELS | Comma-separated fallback model IDs | Empty |
+| GEMINI_FALLBACK_MODELS | Comma-separated fallback model IDs; `none` disables fallback | gemini-3.8-flash, gemini-3.5-flash-lite |
 | AI_ENABLED | Global AI feature switch | true |
 | ALLOW_API_CALLS | Optional override for Gemini requests | Enabled automatically when GEMINI_API_KEY is set; can be set to false |
 | DATABASE_PATH | SQLite database location | data/gafibot.sqlite3 |
@@ -112,6 +117,17 @@ python -m gafibot.main
 | CHATROOM_MAX_MESSAGE_CHARS | Maximum characters accepted from one chatroom message | 600 |
 | LOG_LEVEL | Logging verbosity | INFO |
 
+### Gemini retries and fallback
+
+- HTTP 5xx, request timeouts and connection failures are retried up to three times per model: immediately, then after 2 seconds and 5 seconds.
+- HTTP 429 marks that model as quota-limited for the current Pacific-time day and moves to the next configured model.
+- HTTP 404 (or an explicit unsupported-model response) marks that model unavailable for the current Pacific-time day and moves to the next configured model.
+- Authentication/permission failures (HTTP 401/403) and malformed requests stop immediately; trying other models would not fix a bad key or invalid request.
+- A successful fallback becomes the active model for subsequent requests. The active model and daily exclusions are saved in `data/.gemini-provider-state.json`.
+- At midnight Pacific Time, the preferred model is restored and daily exclusions are cleared. Keep the `data` directory persistent to retain this state across restarts.
+
+The `/owner_status` command shows the preferred model, active model and any models skipped until the next daily reset.
+
 ### Cost and quota safety
 
 When **GEMINI_API_KEY** is supplied, Gemini requests are enabled automatically. Set **ALLOW_API_CALLS=false** to disable them.
@@ -128,7 +144,7 @@ For production, do not upload .env to the host or repository. Add **BOT_TOKEN** 
 
 The application accepts Bothosting's `BOT_TOKEN` directly; local setups may use `DISCORD_TOKEN`. Neither credential is stored in SQLite.
 
-GafiBot creates a random encryption key automatically and stores it in `data/.gafibot-encryption-key`, beside the SQLite database. This keeps manual setup to the two provider credentials while preserving encryption of saved conversation text and approved GIF URLs. Keep the data folder persistent and include the key file in private backups. If the host deletes that file while retaining the database, encrypted conversation text cannot be recovered. Server, channel and user IDs, configuration, labels and timestamps remain ordinary SQLite metadata.
+GafiBot creates a random encryption key automatically and stores it in `data/.gafibot-encryption-key`, beside the SQLite database. Gemini fallback state is stored separately in `data/.gemini-provider-state.json`; it contains model names and daily fallback state, never the API key. This keeps manual setup to the two provider credentials while preserving encryption of saved conversation text and approved GIF URLs. Keep the data folder persistent and include the key file in private backups. If the host deletes that file while retaining the database, encrypted conversation text cannot be recovered. Server, channel and user IDs, configuration, labels and timestamps remain ordinary SQLite metadata.
 
 Important hosting limitation: a cloud platform that controls the VM can potentially inspect its memory, running processes or environment. Private Secrets reduce accidental exposure in dashboards and logs, while database field encryption protects copied database files; neither makes credentials invisible to the infrastructure provider while the bot is running. Use a provider you trust, restrict account access and enable multi-factor authentication.
 
@@ -275,7 +291,7 @@ GitHub Actions runs linting, tests and third-party dependency auditing on pushes
 ## Known limitations in this initial version
 
 - Gemini is the only implemented provider. The provider layer is isolated so other adapters can be added later.
-- Fallback models must be configured manually and must be available to the same API key.
+- Fallback model access varies by API project; the defaults are `gemini-3.8-flash` and `gemini-3.5-flash-lite`, and operators should confirm both are enabled for their project.
 - Request counters are protective request limits, not provider billing telemetry or a dollar-denominated budget.
 - There is no web dashboard, image understanding, stored feedback system or automated moderation queue yet.
 - Local moderation checks are intentionally limited; the provider's safety filters are an additional layer, not a guarantee of perfect classification.

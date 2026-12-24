@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from google import genai
 
@@ -20,27 +25,354 @@ SAFETY_SETTINGS = [
     {"type": "dangerous_content", "threshold": "block_low_and_above"},
 ]
 
+MAX_MODEL_ATTEMPTS = 3
+RETRY_DELAYS_SECONDS = (2.0, 5.0)
+PACIFIC_TIMEZONE = ZoneInfo("America/Los_Angeles")
+
 
 class AIProviderError(RuntimeError):
     """Safe, user-facing provider failure without upstream secrets."""
+
+
+class _TryNextModel(Exception):
+    """Internal signal indicating that the provider should move to the next model."""
 
 
 class GeminiProvider:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._client = genai.Client(api_key=settings.gemini_api_key)
+        self._models = tuple(
+            dict.fromkeys(
+                model.strip()
+                for model in (settings.gemini_model, *settings.gemini_fallback_models)
+                if model and model.strip()
+            )
+        )
+        self._state_path = self._get_state_path(settings)
+        self._usage_day = self._current_usage_day()
+        self._active_model = settings.gemini_model
+        self._quota_exhausted: set[str] = set()
+        self._unavailable_models: set[str] = set()
+        self._load_state()
 
     @staticmethod
-    def _retryable(exc: Exception) -> bool:
-        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-        message = f"{status or ''} {type(exc).__name__} {exc}".lower()
-        markers = (
-            "429", "500", "502", "503", "504",
-            "resource_exhausted", "rate limit", "quota",
-            "unavailable", "deadline", "timeout", "not_found",
-            "404",
+    def _get_state_path(settings: Settings) -> Path | None:
+        database_path = getattr(settings, "database_path", None)
+        if database_path is None:
+            return None
+        return Path(database_path).expanduser().parent / ".gemini-provider-state.json"
+
+    @staticmethod
+    def _current_usage_day() -> str:
+        """Use the same Pacific-time daily reset boundary as GafiAI."""
+        return datetime.now(PACIFIC_TIMEZONE).date().isoformat()
+
+    @staticmethod
+    async def _sleep(delay: float) -> None:
+        await asyncio.sleep(delay)
+
+    @staticmethod
+    def _status_code(exc: Exception) -> int | None:
+        current: BaseException | None = exc
+        visited: set[int] = set()
+        while current is not None and id(current) not in visited:
+            visited.add(id(current))
+            for attribute in ("status_code", "code"):
+                value = getattr(current, attribute, None)
+                if value is not None:
+                    try:
+                        return int(value)
+                    except (TypeError, ValueError):
+                        match = re.search(r"\b([1-5]\d{2})\b", str(value))
+                        if match:
+                            return int(match.group(1))
+            response = getattr(current, "response", None)
+            response_status = getattr(response, "status_code", None)
+            if response_status is not None:
+                try:
+                    return int(response_status)
+                except (TypeError, ValueError):
+                    pass
+            current = current.__cause__ or current.__context__
+        return None
+
+    @classmethod
+    def _classify_error(cls, exc: Exception) -> str:
+        """Classify provider failures without depending on one SDK exception class."""
+        status = cls._status_code(exc)
+        details = f"{type(exc).__name__} {exc}".lower()
+
+        if status == 429 or any(
+            marker in details
+            for marker in ("resource_exhausted", "quota exceeded", "rate limit")
+        ):
+            return "quota"
+
+        if status == 404 or "not_found" in details:
+            return "model_unavailable"
+
+        if status == 400 and "model" in details and any(
+            marker in details
+            for marker in ("not found", "not supported", "unsupported", "does not exist")
+        ):
+            return "model_unavailable"
+
+        if status in {408, 500, 502, 503, 504}:
+            return "temporary"
+
+        exception_name = type(exc).__name__.lower()
+        if isinstance(exc, (TimeoutError, ConnectionError, asyncio.TimeoutError)):
+            return "temporary"
+        if any(
+            marker in exception_name or marker in details
+            for marker in (
+                "timeout",
+                "connection reset",
+                "connection refused",
+                "temporarily unavailable",
+                "remote protocol error",
+                "service unavailable",
+            )
+        ) or "unavailable" in details:
+            return "temporary"
+
+        return "fatal"
+
+    def _load_state(self) -> None:
+        path = self._state_path
+        if path is None or not path.is_file():
+            return
+
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            logger.warning("Gemini fallback state could not be read; using the preferred model.")
+            return
+
+        if (
+            not isinstance(state, dict)
+            or state.get("version") != 1
+            or state.get("usage_day") != self._usage_day
+            or state.get("preferred_model") != self._settings.gemini_model
+        ):
+            return
+
+        available = set(self._models)
+        active_model = state.get("active_model")
+        if active_model in available:
+            self._active_model = active_model
+
+        quota_exhausted = state.get("quota_exhausted", [])
+        unavailable_models = state.get("unavailable_models", [])
+        if isinstance(quota_exhausted, list):
+            self._quota_exhausted = {
+                model for model in quota_exhausted if isinstance(model, str) and model in available
+            }
+        if isinstance(unavailable_models, list):
+            self._unavailable_models = {
+                model for model in unavailable_models if isinstance(model, str) and model in available
+            }
+
+    def _save_state(self) -> None:
+        path = self._state_path
+        if path is None:
+            return
+
+        state = {
+            "version": 1,
+            "usage_day": self._usage_day,
+            "preferred_model": self._settings.gemini_model,
+            "active_model": self._active_model,
+            "quota_exhausted": sorted(self._quota_exhausted),
+            "unavailable_models": sorted(self._unavailable_models),
+        }
+        temporary_path = path.with_name(path.name + ".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary_path.write_text(
+                json.dumps(state, indent=2, sort_keys=True),
+                encoding="utf-8",
+            )
+            temporary_path.replace(path)
+        except OSError as exc:
+            logger.warning("Gemini fallback state could not be persisted (%s).", type(exc).__name__)
+
+    def _refresh_daily_state(self) -> None:
+        current_day = self._current_usage_day()
+        if current_day == self._usage_day:
+            return
+
+        self._usage_day = current_day
+        self._active_model = self._settings.gemini_model
+        self._quota_exhausted.clear()
+        self._unavailable_models.clear()
+        self._save_state()
+        logger.info("Gemini daily model state reset; preferred model restored.")
+
+    def _candidate_models(self) -> list[str]:
+        self._refresh_daily_state()
+        try:
+            start_index = self._models.index(self._active_model)
+        except ValueError:
+            start_index = 0
+
+        skipped = self._quota_exhausted | self._unavailable_models
+        return [model for model in self._models[start_index:] if model not in skipped]
+
+    def _mark_quota_exhausted(self, model: str) -> None:
+        self._quota_exhausted.add(model)
+        self._save_state()
+
+    def _mark_unavailable(self, model: str) -> None:
+        self._unavailable_models.add(model)
+        self._save_state()
+
+    def _activate_model(self, model: str) -> None:
+        if model == self._active_model:
+            return
+        self._active_model = model
+        self._save_state()
+        if model != self._settings.gemini_model:
+            logger.warning(
+                "Gemini fallback activated: %s (preferred: %s).",
+                model,
+                self._settings.gemini_model,
+            )
+        else:
+            logger.info("Gemini preferred model is responding again.")
+
+    def status_summary(self) -> str:
+        """Return model failover details for the owner-only diagnostics command."""
+        self._refresh_daily_state()
+        skipped = sorted(self._quota_exhausted | self._unavailable_models)
+        skipped_text = ", ".join(skipped) if skipped else "none"
+        fallback_active = self._active_model != self._settings.gemini_model
+        return (
+            f"Preferred: {self._settings.gemini_model}\n"
+            f"Active: {self._active_model}\n"
+            f"Fallback active: {'yes' if fallback_active else 'no'}\n"
+            f"Skipped until daily reset: {skipped_text}\n"
+            "Daily reset: midnight Pacific Time"
         )
-        return any(marker in message for marker in markers)
+
+    async def _request_model(
+        self,
+        model: str,
+        *,
+        user_input: str,
+        system_instruction: str,
+        generation_config: dict[str, object],
+    ) -> str:
+        for attempt in range(MAX_MODEL_ATTEMPTS):
+            try:
+                interaction = await asyncio.to_thread(
+                    self._client.interactions.create,
+                    model=model,
+                    input=user_input,
+                    system_instruction=system_instruction,
+                    safety_settings=SAFETY_SETTINGS,
+                    generation_config=generation_config,
+                    timeout=30.0,
+                    store=False,
+                )
+                answer = (getattr(interaction, "output_text", None) or "").strip()
+                if not answer:
+                    raise AIProviderError("The model did not return a usable response.")
+                return answer
+            except AIProviderError:
+                raise
+            except Exception as exc:
+                status = self._status_code(exc)
+                error_kind = self._classify_error(exc)
+
+                if error_kind == "temporary":
+                    if attempt < MAX_MODEL_ATTEMPTS - 1:
+                        delay = RETRY_DELAYS_SECONDS[attempt]
+                        logger.warning(
+                            "Gemini model %s returned a temporary error (HTTP %s); "
+                            "retrying attempt %s/%s in %.0f seconds.",
+                            model,
+                            status or "unknown",
+                            attempt + 2,
+                            MAX_MODEL_ATTEMPTS,
+                            delay,
+                        )
+                        await self._sleep(delay)
+                        continue
+
+                    logger.warning(
+                        "Gemini model %s remained unavailable after %s attempts; "
+                        "moving to the next model.",
+                        model,
+                        MAX_MODEL_ATTEMPTS,
+                    )
+                    raise _TryNextModel from exc
+
+                if error_kind == "quota":
+                    self._mark_quota_exhausted(model)
+                    logger.warning(
+                        "Gemini model %s reached a quota/rate limit; skipping it until "
+                        "the next Pacific-time daily reset.",
+                        model,
+                    )
+                    raise _TryNextModel from exc
+
+                if error_kind == "model_unavailable":
+                    self._mark_unavailable(model)
+                    logger.warning(
+                        "Gemini model %s is unavailable to this project; skipping it "
+                        "until the next Pacific-time daily reset.",
+                        model,
+                    )
+                    raise _TryNextModel from exc
+
+                if status in {401, 403}:
+                    raise AIProviderError(
+                        "Gemini rejected the API key or project permissions. "
+                        "Check the key and the project's model access."
+                    ) from exc
+
+                status_text = f"HTTP {status}" if status else "an unknown status"
+                raise AIProviderError(
+                    f"Gemini rejected the request ({status_text}). "
+                    "Check the model and request configuration."
+                ) from exc
+
+        raise _TryNextModel
+
+    async def _execute_with_fallback(
+        self,
+        *,
+        user_input: str,
+        system_instruction: str,
+        generation_config: dict[str, object],
+    ) -> tuple[str, str]:
+        candidates = self._candidate_models()
+        if not candidates:
+            raise AIProviderError(
+                "All configured Gemini models are currently unavailable or have exhausted "
+                "their quota. The model state resets at midnight Pacific Time."
+            )
+
+        for model in candidates:
+            try:
+                answer = await self._request_model(
+                    model,
+                    user_input=user_input,
+                    system_instruction=system_instruction,
+                    generation_config=generation_config,
+                )
+            except _TryNextModel:
+                continue
+
+            self._activate_model(model)
+            return answer, model
+
+        raise AIProviderError(
+            "Could not get an AI response. All configured Gemini models are temporarily "
+            "unavailable or have exhausted their quota."
+        )
 
     async def generate(
         self,
@@ -72,46 +404,15 @@ class GeminiProvider:
         )
         system_instruction = f"{SYSTEM_INSTRUCTION}\n\nStyle: {personality_text}\nLanguage: {language_text}"
 
-        models = [self._settings.gemini_model, *self._settings.gemini_fallback_models]
-        last_error: Exception | None = None
-
-        for index, model in enumerate(models):
-            try:
-                interaction = await asyncio.to_thread(
-                    self._client.interactions.create,
-                    model=model,
-                    input=user_input,
-                    system_instruction=system_instruction,
-                    safety_settings=SAFETY_SETTINGS,
-                    generation_config={
-                        "temperature": 0.7,
-                        "max_output_tokens": self._settings.max_output_tokens,
-                        "thinking_level": "low",
-                    },
-                    timeout=30.0,
-                    store=False,
-                )
-                answer = (getattr(interaction, "output_text", None) or "").strip()
-                if not answer:
-                    raise AIProviderError("The model did not return a usable response.")
-                if index:
-                    logger.warning("Gemini fallback model used: %s", model)
-                return answer, model
-            except AIProviderError:
-                raise
-            except Exception as exc:
-                last_error = exc
-                logger.warning(
-                    "Gemini request failed using configured model (%s).",
-                    type(exc).__name__,
-                )
-                if index == len(models) - 1 or not self._retryable(exc):
-                    break
-
-        raise AIProviderError(
-            "Could not get an AI response. The service may be temporarily "
-            "unavailable or may have reached its configured quota."
-        ) from last_error
+        return await self._execute_with_fallback(
+            user_input=user_input,
+            system_instruction=system_instruction,
+            generation_config={
+                "temperature": 0.7,
+                "max_output_tokens": self._settings.max_output_tokens,
+                "thinking_level": "low",
+            },
+        )
 
     async def judge_chatroom(
         self,
@@ -169,41 +470,16 @@ All text interjections must be in English. Output only that protocol. No Markdow
             "</CHATROOM_CONTEXT>\n"
             "Should you stay silent or make one worthwhile interjection?"
         )
-
-        models = [self._settings.gemini_model, *self._settings.gemini_fallback_models]
-        last_error: Exception | None = None
-        for index, model in enumerate(models):
-            try:
-                interaction = await asyncio.to_thread(
-                    self._client.interactions.create,
-                    model=model,
-                    input=user_input,
-                    system_instruction=system_instruction,
-                    safety_settings=SAFETY_SETTINGS,
-                    generation_config={
-                        "temperature": 0.95,
-                        "max_output_tokens": 100,
-                        "thinking_level": "low",
-                    },
-                    timeout=30.0,
-                    store=False,
-                )
-                result = (getattr(interaction, "output_text", None) or "").strip()
-                if index:
-                    logger.warning("Chatroom judge used configured fallback model: %s", model)
-                return result or None
-            except Exception as exc:
-                last_error = exc
-                logger.warning(
-                    "Chatroom judge failed using configured model (%s).",
-                    type(exc).__name__,
-                )
-                if index == len(models) - 1 or not self._retryable(exc):
-                    break
-
-        raise AIProviderError(
-            "The chatroom judge is not available right now."
-        ) from last_error
+        answer, _model = await self._execute_with_fallback(
+            user_input=user_input,
+            system_instruction=system_instruction,
+            generation_config={
+                "temperature": 0.95,
+                "max_output_tokens": 100,
+                "thinking_level": "low",
+            },
+        )
+        return answer or None
 
     async def close(self) -> None:
         await asyncio.to_thread(self._client.close)

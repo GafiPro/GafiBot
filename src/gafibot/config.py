@@ -16,6 +16,12 @@ class ConfigurationError(RuntimeError):
     """Raised when required configuration is missing or invalid."""
 
 
+DEFAULT_GEMINI_FALLBACK_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+)
+
+
 def _bool(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -106,14 +112,26 @@ class Settings:
                 "GEMINI_API_KEY is required when AI_ENABLED and ALLOW_API_CALLS are true."
             )
 
-        fallback_models = tuple(
-            model.strip()
-            for model in os.getenv("GEMINI_FALLBACK_MODELS", "").split(",")
-            if model.strip()
-        )
+        raw_fallback_models = os.getenv("GEMINI_FALLBACK_MODELS")
+        if raw_fallback_models is None or not raw_fallback_models.strip():
+            fallback_models = DEFAULT_GEMINI_FALLBACK_MODELS
+        elif raw_fallback_models.strip().lower() in {"none", "off", "disabled"}:
+            fallback_models = ()
+        else:
+            fallback_models = tuple(
+                dict.fromkeys(
+                    model.strip()
+                    for model in raw_fallback_models.split(",")
+                    if model.strip()
+                )
+            )
+
         model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip()
         if not model:
             raise ConfigurationError("GEMINI_MODEL cannot be empty.")
+        fallback_models = tuple(
+            fallback for fallback in fallback_models if fallback != model
+        )
 
         database_path = Path(os.getenv("DATABASE_PATH", "data/gafibot.sqlite3")).expanduser()
         try:

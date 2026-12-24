@@ -290,6 +290,13 @@ class AdminCog(commands.Cog):
         embed.add_field(name="AI connection", value="Configured" if self.bot.chat_service else "Not configured", inline=True)
         embed.add_field(name="Model", value=self.bot.settings.gemini_model, inline=True)
         embed.add_field(name="API requests allowed", value="Yes" if self.bot.settings.allow_api_calls else "No", inline=True)
+        provider = getattr(self.bot, "provider", None)
+        if provider is not None:
+            embed.add_field(
+                name="Model failover",
+                value=provider.status_summary(),
+                inline=False,
+            )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def cog_app_command_error(

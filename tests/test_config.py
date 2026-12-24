@@ -1,6 +1,6 @@
 import pytest
 
-from gafibot.config import ConfigurationError, Settings
+from gafibot.config import DEFAULT_GEMINI_FALLBACK_MODELS, ConfigurationError, Settings
 from gafibot.security.crypto import DataCipher
 from gafibot.services.chatroom import ChatroomInterjector
 
@@ -27,7 +27,7 @@ def clean_environment(monkeypatch, tmp_path):
     monkeypatch.setattr("gafibot.config.load_dotenv", lambda **kwargs: None)
 
 
-def test_defaults_include_chatroom_settings_and_automatic_encryption_key(clean_environment):
+def test_defaults_include_chatroom_settings_fallbacks_and_automatic_encryption_key(clean_environment):
     settings = Settings.from_env()
 
     assert settings.chatroom_reply_chance == pytest.approx(0.007)
@@ -38,6 +38,7 @@ def test_defaults_include_chatroom_settings_and_automatic_encryption_key(clean_e
     assert settings.chatroom_context_messages == 8
     assert settings.chatroom_context_ttl_seconds == 120
     assert settings.chatroom_max_message_chars == 600
+    assert settings.gemini_fallback_models == DEFAULT_GEMINI_FALLBACK_MODELS
     assert settings.allow_api_calls is False
 
     key_path = settings.database_path.parent / ".gafibot-encryption-key"
@@ -122,6 +123,20 @@ def test_api_calls_require_a_gemini_key(clean_environment, monkeypatch):
     monkeypatch.setenv("ALLOW_API_CALLS", "true")
     with pytest.raises(ConfigurationError):
         Settings.from_env()
+
+
+def test_custom_fallback_models_are_deduplicated_and_keep_order(clean_environment, monkeypatch):
+    monkeypatch.setenv(
+        "GEMINI_FALLBACK_MODELS",
+        "gemini-custom-a, gemini-custom-b,gemini-custom-a",
+    )
+    settings = Settings.from_env()
+    assert settings.gemini_fallback_models == ("gemini-custom-a", "gemini-custom-b")
+
+
+def test_fallback_models_can_be_disabled_explicitly(clean_environment, monkeypatch):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "none")
+    assert Settings.from_env().gemini_fallback_models == ()
 
 
 def test_bothosting_bot_token_is_accepted(clean_environment):
