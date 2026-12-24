@@ -249,7 +249,7 @@ class GeneralCog(commands.Cog):
             ephemeral=True,
         )
 
-        @app_commands.command(name="language", description="Show GafiBot's fixed response language.")
+    @app_commands.command(name="language", description="Show GafiBot's fixed response language.")
     async def language(self, interaction: discord.Interaction) -> None:
         await self.bot.database.set_user_preference(
             interaction.guild_id or 0, interaction.user.id, "language", "en"
@@ -263,7 +263,7 @@ class GeneralCog(commands.Cog):
     async def explain(self, interaction: discord.Interaction, topic: str) -> None:
         await self._generate(interaction, f"Explain this topic clearly and in an organised way: {topic}")
 
-        @app_commands.command(name="translate", description="Translate text into English.")
+    @app_commands.command(name="translate", description="Translate text into English.")
     async def translate(self, interaction: discord.Interaction, text: str) -> None:
         await self._generate(
             interaction,
