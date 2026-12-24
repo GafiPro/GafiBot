@@ -127,25 +127,27 @@ class Database:
         messages = await cursor.fetchall()
         await cursor.close()
         for row in messages:
-            plaintext = self._cipher.decrypt(row["content"])
-            encrypted = self._cipher.encrypt(plaintext)
-            if encrypted != row["content"]:
-                await conn.execute(
-                    "UPDATE conversation_messages SET content=? WHERE id=?",
-                    (encrypted, row["id"]),
-                )
+            stored = row["content"]
+            if stored.startswith("enc:v1:"):
+                self._cipher.decrypt(stored)
+                continue
+            await conn.execute(
+                "UPDATE conversation_messages SET content=? WHERE id=?",
+                (self._cipher.encrypt(stored), row["id"]),
+            )
 
         cursor = await conn.execute("SELECT rowid, url FROM chatroom_gifs")
         gifs = await cursor.fetchall()
         await cursor.close()
         for row in gifs:
-            plaintext = self._cipher.decrypt(row["url"])
-            encrypted = self._cipher.encrypt(plaintext)
-            if encrypted != row["url"]:
-                await conn.execute(
-                    "UPDATE chatroom_gifs SET url=? WHERE rowid=?",
-                    (encrypted, row["rowid"]),
-                )
+            stored = row["url"]
+            if stored.startswith("enc:v1:"):
+                self._cipher.decrypt(stored)
+                continue
+            await conn.execute(
+                "UPDATE chatroom_gifs SET url=? WHERE rowid=?",
+                (self._cipher.encrypt(stored), row["rowid"]),
+            )
 
     def _conn(self) -> aiosqlite.Connection:
         if self._connection is None:
