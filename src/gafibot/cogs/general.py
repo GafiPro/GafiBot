@@ -161,6 +161,14 @@ class GeneralCog(commands.Cog):
             value="Use /reset to clear this channel's context or /forget to delete your data.",
             inline=False,
         )
+        embed.add_field(
+            name="Storage encryption",
+            value=(
+                "Saved conversation text and approved GIF URLs are encrypted at rest. "
+                "Server, channel and user IDs, settings and usage timestamps are not encrypted."
+            ),
+            inline=False,
+        )
         chatroom_channel_id = (
             await self.bot.database.get_chatroom_channel(interaction.guild_id)
             if interaction.guild_id is not None
