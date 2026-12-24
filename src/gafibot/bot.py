@@ -12,7 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from gafibot.ai.base import AIProvider
-from gafibot.ai.gemini import GeminiProvider
+from gafibot.ai.gemini import AIProviderError, GeminiProvider
 from gafibot.config import Settings
 from gafibot.database import Database
 from gafibot.services.chat import ChatError, ChatService
@@ -71,6 +71,7 @@ class GafiBot(commands.Bot):
             logger.info("Synced %s application commands.", len(synced))
         except discord.HTTPException as exc:
             logger.error("Application command sync failed (%s).", type(exc).__name__)
+            await self.report_error("Syncing Discord application commands", exc)
 
     @tasks.loop(hours=1)
     async def retention_cleanup(self) -> None:
@@ -314,6 +315,8 @@ class GafiBot(commands.Bot):
                                     allowed_mentions=discord.AllowedMentions.none(),
                                 )
                     except ChatError as exc:
+                        if isinstance(exc.__cause__, AIProviderError):
+                            await self.report_error("AI provider request", exc.__cause__)
                         await message.reply(
                             str(exc),
                             mention_author=False,
