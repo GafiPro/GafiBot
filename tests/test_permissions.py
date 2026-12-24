@@ -55,6 +55,7 @@ def test_every_admin_command_has_the_owner_check():
         "chatroom_gif_list",
         "ai_usage",
         "owner_status",
+        "logs_channel",
     )
     for name in command_names:
         command = getattr(AdminCog, name)
