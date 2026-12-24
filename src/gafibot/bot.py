@@ -132,6 +132,10 @@ class GafiBot(commands.Bot):
             return
 
         if message.guild is None:
+            # Mention/reply messages have already been handled as AI chat above.
+        # Do not pass them to the text-command parser, which would interpret
+        # the first word (for example, "hello") as a command name.
+        if not mentioned and not replied_to_bot:
             await self.process_commands(message)
             return
 
