@@ -8,18 +8,23 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from gafibot.security.permissions import is_bot_owner
 from gafibot.services.chatroom import LABEL_PATTERN, validate_gif_url
 
 logger = logging.getLogger(__name__)
 
 
 async def _is_configured_bot_owner(interaction: discord.Interaction) -> bool:
-    """Only the account in BOT_OWNER_ID may run administrator commands."""
-    settings = getattr(interaction.client, "settings", None)
-    owner_id = getattr(settings, "bot_owner_id", None)
-    return is_bot_owner(interaction.user.id, owner_id)
-
+    """Only the Discord application owner may run administrative slash commands."""
+    client = interaction.client
+    app_info = getattr(client, "application", None)
+    if app_info is None:
+        try:
+            app_info = await client.application_info()
+        except discord.HTTPException:
+            logger.warning("Could not retrieve Discord application ownership information.")
+            return False
+    owner = getattr(app_info, "owner", None)
+    return owner is not None and interaction.user.id == owner.id
 
 class AdminCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
@@ -248,7 +253,7 @@ class AdminCog(commands.Cog):
             description=description,
             colour=discord.Colour.blurple(),
         )
-        embed.set_footer(text="Only the account configured in BOT_OWNER_ID can manage this library.")
+        embed.set_footer(text="Only the Discord application owner can manage this library.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="ai_usage", description="Show approximate AI usage in this server.")
@@ -291,7 +296,7 @@ class AdminCog(commands.Cog):
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
     ) -> None:
         if isinstance(error, app_commands.CheckFailure):
-            message = "This command is restricted to the Discord user configured in BOT_OWNER_ID."
+            message = "This command is restricted to the Discord application owner."
         else:
             logger.warning("Admin command failed (%s).", type(error).__name__)
             message = "The command could not be completed."
