@@ -131,11 +131,8 @@ class GafiBot(commands.Bot):
         if message.author.bot or message.webhook_id is not None or self.user is None:
             return
 
+        # Direct AI conversations are supported only inside guilds.
         if message.guild is None:
-            # Mention/reply messages have already been handled as AI chat above.
-        # Do not pass them to the text-command parser, which would interpret
-        # the first word (for example, "hello") as a command name.
-        if not mentioned and not replied_to_bot:
             await self.process_commands(message)
             return
 
@@ -166,9 +163,8 @@ class GafiBot(commands.Bot):
             if guild_enabled and channel_allowed:
                 if self.chat_service is None:
                     response = (
-                        "I am not configured to use AI yet. "
-                        "The bot owner must add the Gemini key as a hosting Secret "
-                        "and review the usage configuration."
+                        "I am not configured to respond to AI requests right now. "
+                        "Please contact the server owner."
                     )
                     await message.reply(
                         response,
@@ -215,14 +211,17 @@ class GafiBot(commands.Bot):
                         logger.exception("Unexpected error while handling a chat message.")
             elif guild_enabled and allowed_channel is None:
                 await message.reply(
-                    "AI is blocked on this server until the owner configures a channel "
-                    "with /ai_channel. I do not send messages from other channels to Gemini.",
+                    "AI is blocked on this server until the owner configures an allowed channel. "
+                    "I do not process AI conversations in other channels.",
                     mention_author=False,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
 
+            # Mentions and replies are conversational input, not text commands.
+            return
+
         # The ambient feature is deliberately separate from direct mentions/replies.
-        elif self.chatroom_interjector is not None:
+        if self.chatroom_interjector is not None:
             try:
                 await self._handle_chatroom_message(message)
             except Exception:
