@@ -9,12 +9,21 @@ from pathlib import Path
 
 import aiosqlite
 
+from gafibot.security.crypto import DataCipher
+
 
 class Database:
-    def __init__(self, path: Path, context_ttl_hours: int, max_context_messages: int) -> None:
+    def __init__(
+        self,
+        path: Path,
+        context_ttl_hours: int,
+        max_context_messages: int,
+        encryption_key: str,
+    ) -> None:
         self.path = path
         self.context_ttl_seconds = context_ttl_hours * 3600
         self.max_context_messages = max_context_messages
+        self._cipher = DataCipher(encryption_key)
         self._connection: aiosqlite.Connection | None = None
         self._lock = asyncio.Lock()
 
@@ -33,6 +42,7 @@ class Database:
         await self._connection.execute("PRAGMA journal_mode=WAL")
         await self._connection.execute("PRAGMA secure_delete=ON")
         await self._connection.execute("PRAGMA foreign_keys=ON")
+        await self._connection.execute("PRAGMA synchronous=FULL")
         await self._connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS conversation_messages (
@@ -104,7 +114,38 @@ class Database:
         await self._connection.execute(
             "UPDATE user_settings SET language='en' WHERE language <> 'en'"
         )
+        await self._migrate_sensitive_values()
         await self._connection.commit()
+
+    async def _migrate_sensitive_values(self) -> None:
+        """Encrypt legacy plaintext content and validate already-encrypted rows."""
+        conn = self._conn()
+
+        cursor = await conn.execute(
+            "SELECT id, content FROM conversation_messages"
+        )
+        messages = await cursor.fetchall()
+        await cursor.close()
+        for row in messages:
+            plaintext = self._cipher.decrypt(row["content"])
+            encrypted = self._cipher.encrypt(plaintext)
+            if encrypted != row["content"]:
+                await conn.execute(
+                    "UPDATE conversation_messages SET content=? WHERE id=?",
+                    (encrypted, row["id"]),
+                )
+
+        cursor = await conn.execute("SELECT rowid, url FROM chatroom_gifs")
+        gifs = await cursor.fetchall()
+        await cursor.close()
+        for row in gifs:
+            plaintext = self._cipher.decrypt(row["url"])
+            encrypted = self._cipher.encrypt(plaintext)
+            if encrypted != row["url"]:
+                await conn.execute(
+                    "UPDATE chatroom_gifs SET url=? WHERE rowid=?",
+                    (encrypted, row["rowid"]),
+                )
 
     def _conn(self) -> aiosqlite.Connection:
         if self._connection is None:
@@ -154,7 +195,10 @@ class Database:
             )
             rows = await cursor.fetchall()
             await cursor.close()
-        return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
+        return [
+            {"role": row["role"], "content": self._cipher.decrypt(row["content"])}
+            for row in reversed(rows)
+        ]
 
     async def add_exchange(
         self, guild_id: int, channel_id: int, user_id: int, prompt: str, answer: str
@@ -172,8 +216,8 @@ class Database:
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 [
-                    (str(guild_id), str(channel_id), str(user_id), "user", prompt, now),
-                    (str(guild_id), str(channel_id), str(user_id), "assistant", answer, now),
+                    (str(guild_id), str(channel_id), str(user_id), "user", self._cipher.encrypt(prompt), now),
+                    (str(guild_id), str(channel_id), str(user_id), "assistant", self._cipher.encrypt(answer), now),
                 ],
             )
             await conn.execute(
@@ -391,7 +435,10 @@ class Database:
             )
             rows = await cursor.fetchall()
             await cursor.close()
-        return [{"label": row["label"], "url": row["url"]} for row in rows]
+        return [
+            {"label": row["label"], "url": self._cipher.decrypt(row["url"])}
+            for row in rows
+        ]
 
     async def add_chatroom_gif(
         self, guild_id: int, label: str, url: str, maximum: int = 20
@@ -422,7 +469,7 @@ class Database:
                 ON CONFLICT(guild_id, label)
                 DO UPDATE SET url=excluded.url, created_at=excluded.created_at
                 """,
-                (str(guild_id), label, url, time.time()),
+                (str(guild_id), label, self._cipher.encrypt(url), time.time()),
             )
             await conn.commit()
         return True, None
