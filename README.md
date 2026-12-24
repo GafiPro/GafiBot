@@ -199,11 +199,11 @@ The **/owner_status** command uses the same single-owner restriction. To find yo
 
 ### Optional chatroom interjections
 
-The feature is off until a server administrator selects a channel with **/chatroom**. It only inspects regular messages in that one channel; other channels are ignored by the chatroom handler. The local random gate defaults to **0.7% per eligible message** and is checked before any AI call. Further server/user cooldowns and hourly/daily quotas apply. If the judge does not find a clearly safe, funny and relevant moment, it returns silence.
+The feature is off until the bot owner selects a channel with **/chatroom**. It only inspects regular messages in that one channel; other channels are ignored by the chatroom handler. The local random gate defaults to **0.7% per eligible message** and is checked before any AI call. Further server/user cooldowns and hourly/daily quotas apply. If the judge does not find a clearly safe, funny and relevant moment, it returns silence.
 
 Recent eligible messages are kept temporarily in RAM (8 messages / 120 seconds by default), not in the SQLite conversation table. The buffer is cleared when attachments, mentions, commands, URLs, sensitive content or direct bot interactions break conversational continuity. After a successful random gate and quota checks, that short context may be sent to Gemini for the decision. For anti-spam limits, GafiBot stores only server ID, user ID and event timestamp in SQLite; these event records are purged after 48 hours and contain no message text. **/forget** deletes a user's ambient event records as well as their saved conversation data.
 
-Administrators can add only manually approved direct HTTPS GIF URLs from the documented host allowlist. The model chooses a label; it cannot invent a URL or search the web for a GIF.
+Only the bot owner can add manually approved direct HTTPS GIF URLs from the documented host allowlist. The model chooses a label; it cannot invent a URL or search the web for a GIF.
 
 GafiBot applies several layers:
 
