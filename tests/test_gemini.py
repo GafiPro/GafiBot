@@ -52,6 +52,25 @@ def make_settings(tmp_path=None, **overrides):
     return SimpleNamespace(**values)
 
 
+def test_gemini_sdk_retries_are_disabled_so_provider_controls_fallback(monkeypatch):
+    interactions = FakeInteractions()
+    client = FakeClient(interactions)
+    captured = {}
+
+    def fake_client(**kwargs):
+        captured.update(kwargs)
+        return client
+
+    monkeypatch.setattr("gafibot.ai.gemini.genai.Client", fake_client)
+
+    provider = GeminiProvider(make_settings())
+
+    assert captured["http_options"].retry_options.attempts == 1
+    assert provider.status_summary().splitlines()[2] == (
+        "Configured fallbacks: none"
+    )
+
+
 @pytest.mark.asyncio
 async def test_generate_uses_stateless_request_timeout_and_safety(monkeypatch):
     interactions = FakeInteractions(["A tested response"])
