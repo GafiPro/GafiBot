@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from gafibot.security.crypto import DataCipher, load_or_create_key
+from gafibot.security.crypto import load_or_create_key
 
 
 class ConfigurationError(RuntimeError):
