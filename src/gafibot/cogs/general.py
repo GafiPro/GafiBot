@@ -92,12 +92,12 @@ class GeneralCog(commands.Cog):
             name="AI tools",
             value="**/explain** · Explain a topic\n**/translate** · Translate text into English\n"
             "**/summarize** · Summarise text\n**/brainstorm** · Generate ideas\n"
-            "**/quiz** · Create questions\n**/code** · Programming help\n**/rewrite** · Rewrite text",
+            "**/quiz** · Create questions\n**/code** · Programming help\n**/rewrite** · Rewrite text\n**/joke** · Tell a joke",
             inline=False,
         )
         embed.add_field(
             name="Preferences and fun",
-            value="**/personality** · Alterar estilo\n**/language** · Definir idioma\n"
+            value="**/personality** · Change response style\n**/language** · English-only responses\n"
             "**/privacy** · View privacy information\n**/status** · Bot status\n"
             "**/coinflip**, **/roll**, **/random** · Quick utilities\n"
             "**/chatroom**, **/chatroom_off**, **/chatroom_status** · Spontaneous replies\n"
@@ -178,7 +178,7 @@ class GeneralCog(commands.Cog):
             chatroom_description = (
                 f"In chatroom {channel_name}, the bot keeps up to "
                 f"{self.bot.settings.chatroom_context_messages} messages in RAM for "
-                f"{self.bot.settings.chatroom_context_ttl_seconds} segundos. "
+                f"{self.bot.settings.chatroom_context_ttl_seconds} seconds. "
                 "They are not stored in the database. Only after a local random check of "
                 f"{self.bot.settings.chatroom_reply_chance * 100:.2f}% per eligible message "
                 "and passing anti-spam limits can recent context be sent "
@@ -230,7 +230,7 @@ class GeneralCog(commands.Cog):
     @app_commands.choices(
         style=[
             app_commands.Choice(name="Default", value="default"),
-            app_commands.Choice(name="Profissional", value="professional"),
+            app_commands.Choice(name="Professional", value="professional"),
             app_commands.Choice(name="Casual", value="casual"),
             app_commands.Choice(name="Light humour", value="funny"),
             app_commands.Choice(name="Technical", value="technical"),
