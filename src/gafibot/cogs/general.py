@@ -50,7 +50,7 @@ class GeneralCog(commands.Cog):
             message = (
                 "No AI channel is configured yet. The bot owner must use /ai_channel."
                 if allowed_channel is None
-                else "GafiBot can only send messages to Gemini in the channel configured by the bot owner."
+                else "Zero Point can only send messages to Gemini in the channel configured by the bot owner."
             )
             await interaction.response.send_message(message, ephemeral=True)
             return
@@ -75,10 +75,10 @@ class GeneralCog(commands.Cog):
                 allowed_mentions=discord.AllowedMentions.none(),
             )
 
-    @app_commands.command(name="help", description="Show the available GafiBot commands.")
+    @app_commands.command(name="help", description="Show the available Zero Point commands.")
     async def help_command(self, interaction: discord.Interaction) -> None:
         embed = discord.Embed(
-            title="GafiBot — Help",
+            title="Zero Point — Help",
             description="Talk to me in the AI channel selected by the bot owner by mentioning me or replying to one of my messages.",
             colour=discord.Colour.blurple(),
         )
@@ -104,10 +104,10 @@ class GeneralCog(commands.Cog):
             "**/chatroom_gif_add**, **/chatroom_gif_remove**, **/chatroom_gif_list** · Approved GIFs",
             inline=False,
         )
-        embed.set_footer(text="GafiBot • AI replies are subject to limits and safety filters")
+        embed.set_footer(text="Zero Point • AI replies are subject to limits and safety filters")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="ask", description="Ask GafiBot a question.")
+    @app_commands.command(name="ask", description="Ask Zero Point a question.")
     @app_commands.describe(question="The question or request you want to send.")
     async def ask(self, interaction: discord.Interaction, question: str) -> None:
         await self._generate(interaction, question)
@@ -135,11 +135,11 @@ class GeneralCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(name="privacy", description="Explain what data GafiBot stores.")
+    @app_commands.command(name="privacy", description="Explain what data Zero Point stores.")
     async def privacy(self, interaction: discord.Interaction) -> None:
         hours = self.bot.settings.context_ttl_hours
         embed = discord.Embed(
-            title="GafiBot Privacy",
+            title="Zero Point Privacy",
             description=(
                 f"I only store context from conversations where you mention me or use /ask. "
                 f"Context expires after {hours} hour(s), unless deleted earlier."
@@ -211,18 +211,18 @@ class GeneralCog(commands.Cog):
             name="AI provider",
             value=(
                 "Questions are sent to the Gemini API to generate responses. "
-                "GafiBot uses requests with provider-side interaction storage disabled "
+                "Zero Point uses requests with provider-side interaction storage disabled "
                 "when that option is supported."
             ),
             inline=False,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="status", description="Show basic GafiBot status.")
+    @app_commands.command(name="status", description="Show basic Zero Point status.")
     async def status(self, interaction: discord.Interaction) -> None:
         service_ready = getattr(self.bot, "chat_service", None) is not None
         settings = self.bot.settings
-        embed = discord.Embed(title="GafiBot — Status", colour=discord.Colour.green())
+        embed = discord.Embed(title="Zero Point — Status", colour=discord.Colour.green())
         embed.add_field(name="Discord", value="Online" if self.bot.is_ready() else "Connecting", inline=True)
         embed.add_field(name="AI integration", value="Configured" if service_ready else "Not configured", inline=True)
         embed.add_field(name="AI enabled", value="Yes" if settings.ai_enabled else "No", inline=True)
@@ -234,7 +234,7 @@ class GeneralCog(commands.Cog):
         embed.add_field(name="Primary model", value=settings.gemini_model, inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="personality", description="Choose GafiBot's response style.")
+    @app_commands.command(name="personality", description="Choose Zero Point's response style.")
     @app_commands.choices(
         style=[
             app_commands.Choice(name="Default", value="default"),
@@ -257,13 +257,13 @@ class GeneralCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(name="language", description="Show GafiBot's fixed response language.")
+    @app_commands.command(name="language", description="Show Zero Point's fixed response language.")
     async def language(self, interaction: discord.Interaction) -> None:
         await self.bot.database.set_user_preference(
             interaction.guild_id or 0, interaction.user.id, "language", "en"
         )
         await interaction.response.send_message(
-            "GafiBot is configured to respond only in English.",
+            "Zero Point is configured to respond only in English.",
             ephemeral=True,
         )
 
