@@ -35,6 +35,7 @@ class GafiBot(commands.Bot):
             settings.database_path,
             settings.context_ttl_hours,
             settings.max_context_messages,
+            settings.database_encryption_key,
         )
         self.provider: AIProvider | None = None
         self.chat_service: ChatService | None = None
