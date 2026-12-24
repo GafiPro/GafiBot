@@ -46,6 +46,7 @@ class GafiBot(commands.Bot):
         self._error_log_lock = asyncio.Lock()
         self._next_error_log_at = 0.0
         self._suppressed_error_logs = 0
+        self._synced_guild_command_guilds: set[int] = set()
 
     async def setup_hook(self) -> None:
         await self.database.connect()
@@ -89,6 +90,40 @@ class GafiBot(commands.Bot):
     async def on_ready(self) -> None:
         user_id = self.user.id if self.user else "unknown"
         logger.info("Connected to Discord as %s (ID %s).", self.user, user_id)
+        for guild in self.guilds:
+            await self._sync_guild_commands(guild)
+
+    async def _sync_guild_commands(self, guild: discord.Guild) -> None:
+        """Publish the current application commands to a guild immediately."""
+        if guild.id in self._synced_guild_command_guilds:
+            return
+
+        self.tree.copy_global_to(guild=guild)
+        try:
+            synced = await self.tree.sync(guild=guild)
+        except discord.HTTPException as exc:
+            logger.error(
+                "Application command sync failed for guild %s (%s).",
+                guild.id,
+                type(exc).__name__,
+            )
+            await self.report_error(f"Syncing application commands in guild {guild.id}", exc)
+            return
+
+        self._synced_guild_command_guilds.add(guild.id)
+        command_names = ", ".join(sorted(command.name for command in synced))
+        logger.info(
+            "Synced %s application commands for guild %s: %s",
+            len(synced),
+            guild.id,
+            command_names or "none",
+        )
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        await self._sync_guild_commands(guild)
+
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        self._synced_guild_command_guilds.discard(guild.id)
 
     async def report_error(self, source: str, error: BaseException) -> None:
         """Send a privacy-safe diagnostic to the configured Discord log channel."""
