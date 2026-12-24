@@ -366,7 +366,16 @@ class AdminCog(commands.Cog):
         if isinstance(error, app_commands.CheckFailure):
             message = "This command is restricted to the Discord application owner."
         else:
-            logger.warning("Admin command failed (%s).", type(error).__name__)
+            original = (
+                error.original
+                if isinstance(error, app_commands.CommandInvokeError)
+                else error
+            )
+            logger.warning("Admin command failed (%s).", type(original).__name__)
+            command_name = interaction.command.name if interaction.command else "unknown"
+            report_error = getattr(self.bot, "report_error", None)
+            if report_error is not None:
+                await report_error(f"Slash command /{command_name}", original)
             message = "The command could not be completed."
         if interaction.response.is_done():
             await interaction.followup.send(message, ephemeral=True)
